@@ -1,0 +1,12 @@
+node_modules
+.next
+out
+vendor
+*.tsbuildinfo
+.env
+.env.local
+test-results
+playwright-report
+public/data
+.scratch
+dist-artifact

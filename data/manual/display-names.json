@@ -1,0 +1,19 @@
+{
+  "_readme": "Clearer display names for prompts and results. The f1db name is kept as an alias, so it still matches when typed.",
+  "circuit": {
+    "austin": "Circuit of the Americas",
+    "buenos-aires": "Buenos Aires (Oscar y Juan Gálvez)",
+    "clermont-ferrand": "Clermont-Ferrand (Charade)",
+    "dallas": "Dallas (Fair Park)",
+    "east-london": "East London (Prince George)",
+    "imola": "Imola",
+    "interlagos": "Interlagos",
+    "jacarepagua": "Jacarepaguá",
+    "mexico-city": "Mexico City (Hermanos Rodríguez)",
+    "montreal": "Montreal (Circuit Gilles Villeneuve)",
+    "porto": "Porto (Boavista)",
+    "sirius": "Sochi",
+    "yeongam": "Yeongam (Korea)",
+    "madring": "Madrid (Madring)"
+  }
+}

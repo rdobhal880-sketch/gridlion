@@ -1,0 +1,10 @@
+{
+  "_readme": "Known bad fuzzy/phonetic pairs: the matcher will never auto-correct these inputs to these entities (exact and alias matches still work). Add a pair whenever players report a wrong correction. Inputs are compared after normalisation (lowercase, no accents).",
+  "pairs": [
+    { "input": "rossi", "entity": "alessandro-pesenti-rossi", "why": "Players typing 'Rossi' mean Valentino (never raced F1) or Alexander Rossi" },
+    { "input": "valentino rossi", "entity": "alexander-rossi", "why": "Valentino Rossi tested F1 cars but never started a race" },
+    { "input": "senna", "entity": "bruno-senna", "why": "Handled by the surname picker instead of fuzzy" },
+    { "input": "max", "entity": "max-chilton", "why": "Bare 'Max' should ask, not guess" },
+    { "input": "hamilton", "entity": "duncan-hamilton", "why": "Exact surname collision handled by picker; never fuzzy" }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "name": "gridlion",
+  "version": "0.1.0",
+  "description": "GRIDLION: the F1 rarity game",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "playwright test",
+    "typecheck": "tsc --noEmit",
+    "fetch-f1db": "tsx scripts/fetch-f1db.ts",
+    "fetch-pageviews": "tsx scripts/fetch-pageviews.ts",
+    "build-data": "tsx scripts/build-data.ts",
+    "build-daily": "tsx scripts/build-daily-pool.ts",
+    "validate-data": "tsx scripts/validate-data.ts",
+    "update-data": "npm run fetch-f1db && npm run build-data && npm run build-daily && npm run validate-data",
+    "predev": "node scripts/copy-data.mjs",
+    "prebuild": "node scripts/copy-data.mjs",
+    "build:static": "node scripts/copy-data.mjs && STATIC_RELATIVE=1 next build && node scripts/fix-relative-css.mjs",
+    "pack:artifact": "npm run build:static && node scripts/pack-artifact.mjs"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/titillium-web": "^5.3.0",
+    "double-metaphone": "^2.0.1",
+    "motion": "^14.14.0",
+    "next": "^15.5.29",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "autoprefixer": "^10.7.1",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^3.4.19",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2",
+    "yaml": "^2.9.1"
+  },
+  "private": true
+}

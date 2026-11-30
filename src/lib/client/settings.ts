@@ -1,0 +1,56 @@
+'use client';
+import { create } from 'zustand';
+import { readJSON, writeJSON } from './storage';
+
+export interface Settings {
+  sound: boolean;
+  volume: number;
+  haptics: boolean;
+  /** 'system' follows prefers-reduced-motion. */
+  motion: 'system' | 'reduced' | 'full';
+  /** Live "recognised: ✓ Kimi Räikkönen" preview under the input. */
+  preview: boolean;
+  theme: 'dark' | 'light';
+  seenHowTo: boolean;
+}
+
+const DEFAULTS: Settings = { sound: true, volume: 0.6, haptics: true, motion: 'system', preview: true, theme: 'dark', seenHowTo: false };
+const KEY = 'gridlion:settings';
+
+interface SettingsStore extends Settings {
+  hydrated: boolean;
+  hydrate(): void;
+  set<K extends keyof Settings>(k: K, v: Settings[K]): void;
+}
+
+export const useSettings = create<SettingsStore>((set, get) => ({
+  ...DEFAULTS,
+  hydrated: false,
+  hydrate() {
+    if (get().hydrated) return;
+    const s = { ...DEFAULTS, ...readJSON<Partial<Settings>>(KEY, {}) };
+    set({ ...s, hydrated: true });
+    applyTheme(s.theme);
+  },
+  set(k, v) {
+    set({ [k]: v } as Partial<SettingsStore>);
+    const { hydrated: _h, hydrate: _hy, set: _s, ...rest } = get();
+    writeJSON(KEY, rest);
+    if (k === 'theme') applyTheme(v as Settings['theme']);
+  },
+}));
+
+function applyTheme(t: Settings['theme']) {
+  try {
+    document.documentElement.classList.toggle('dark', t === 'dark');
+    document.documentElement.classList.toggle('light', t === 'light');
+  } catch { /* SSR */ }
+}
+
+/** True when animations should be simple fades. */
+export function useReducedMotion(): boolean {
+  const motion = useSettings((s) => s.motion);
+  if (motion === 'reduced') return true;
+  if (motion === 'full') return false;
+  try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
+}

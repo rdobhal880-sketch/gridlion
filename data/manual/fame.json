@@ -1,0 +1,79 @@
+{
+  "_readme": "Hand-rated name recognition, 0-100 (100 = even non-fans know them). Used as the 'fame' component of the familiarity blend. Entities not listed simply skip this component. 'cult' lists answers that FEEL obscure but that lots of fans think of (meme drivers, cult heroes): they get a familiarity boost and trigger the UNDERCUT FAILED badge. Review and edit freely.",
+  "driver": {
+    "lewis-hamilton": 100, "michael-schumacher": 100, "ayrton-senna": 100, "max-verstappen": 99,
+    "fernando-alonso": 96, "sebastian-vettel": 94, "kimi-raikkonen": 94, "niki-lauda": 93,
+    "alain-prost": 90, "charles-leclerc": 92, "lando-norris": 93, "oscar-piastri": 86,
+    "george-russell": 85, "carlos-sainz-jr": 86, "sergio-perez": 86, "daniel-ricciardo": 88,
+    "jenson-button": 85, "nigel-mansell": 85, "james-hunt": 86, "juan-manuel-fangio": 84,
+    "stirling-moss": 80, "jackie-stewart": 82, "jim-clark": 76, "damon-hill": 78,
+    "graham-hill": 70, "mika-hakkinen": 80, "nico-rosberg": 80, "valtteri-bottas": 76,
+    "kimi-antonelli": 76, "gilles-villeneuve": 80, "jacques-villeneuve": 72, "nelson-piquet": 72,
+    "mario-andretti": 74, "emerson-fittipaldi": 66, "jack-brabham": 66, "david-coulthard": 72,
+    "rubens-barrichello": 74, "felipe-massa": 74, "mark-webber": 72, "juan-pablo-montoya": 72,
+    "mick-schumacher": 72, "ralf-schumacher": 62, "jos-verstappen": 56, "pierre-gasly": 72,
+    "esteban-ocon": 66, "yuki-tsunoda": 72, "lance-stroll": 68, "alexander-albon": 70,
+    "nico-hulkenberg": 72, "kevin-magnussen": 66, "romain-grosjean": 72, "robert-kubica": 72,
+    "guanyu-zhou": 56, "franco-colapinto": 66, "liam-lawson": 62, "oliver-bearman": 64,
+    "isack-hadjar": 60, "arvid-lindblad": 58, "rafael-camara": 42, "ryo-hirakawa": 42, "gabriel-bortoleto": 56, "jack-doohan": 48, "logan-sargeant": 52,
+    "nyck-de-vries": 48, "daniil-kvyat": 56, "pastor-maldonado": 62, "nicholas-latifi": 58,
+    "nikita-mazepin": 56, "stoffel-vandoorne": 46, "marcus-ericsson": 46, "jarno-trulli": 56,
+    "giancarlo-fisichella": 56, "nick-heidfeld": 50, "eddie-irvine": 58, "gerhard-berger": 62,
+    "jean-alesi": 60, "riccardo-patrese": 52, "jochen-rindt": 56, "ronnie-peterson": 56,
+    "jody-scheckter": 52, "alan-jones": 48, "keke-rosberg": 56, "clay-regazzoni": 42,
+    "jacky-ickx": 52, "alberto-ascari": 56, "nino-farina": 46, "mike-hawthorn": 42,
+    "john-surtees": 56, "denny-hulme": 46, "francois-cevert": 46, "bruno-senna": 48,
+    "alex-zanardi": 62, "heinz-harald-frentzen": 46, "johnny-herbert": 48, "olivier-panis": 44,
+    "kamui-kobayashi": 58, "takuma-sato": 56, "jules-bianchi": 56, "roland-ratzenberger": 46,
+    "michael-andretti": 52, "phil-hill": 42, "jean-eric-vergne": 46, "sebastien-buemi": 42,
+    "vitaly-petrov": 44, "heikki-kovalainen": 48, "timo-glock": 50, "adrian-sutil": 42,
+    "paul-di-resta": 44, "jaime-alguersuari": 40, "nelson-piquet-jr": 54, "antonio-giovinazzi": 48,
+    "ivan-capelli": 26, "nicola-larini": 20, "giancarlo-baghetti": 30, "lella-lombardi": 34,
+    "taki-inoue": 46, "yuji-ide": 40, "andrea-de-cesaris": 46, "karun-chandhok": 38,
+    "narain-karthikeyan": 40, "rio-haryanto": 34, "will-stevens": 22, "max-chilton": 40,
+    "charles-pic": 22, "luiz-razia": 18, "roberto-merhi": 28, "alexander-rossi": 40,
+    "jolyon-palmer": 42, "felipe-nasr": 42, "pascal-wehrlein": 44, "sakon-yamamoto": 26,
+    "scott-speed": 34, "christian-klien": 30, "tiago-monteiro": 34, "anthony-davidson": 36,
+    "kazuki-nakajima": 34, "sebastien-bourdais": 40, "vitantonio-liuzzi": 34,
+    "satoru-nakajima": 32, "wilson-fittipaldi": 24, "christian-fittipaldi": 30, "pietro-fittipaldi": 38
+  },
+  "constructor": {
+    "ferrari": 100, "mclaren": 95, "mercedes": 95, "red-bull": 96, "williams": 88,
+    "aston-martin": 82, "alpine": 70, "haas": 74, "kick-sauber": 52, "racing-bulls": 56,
+    "rb": 52, "alphatauri": 64, "toro-rosso": 70, "lotus": 78, "brabham": 64, "tyrrell": 58,
+    "benetton": 66, "renault": 72, "jordan": 66, "minardi": 60, "brawn": 76, "force-india": 64,
+    "racing-point": 58, "sauber": 64, "bar": 50, "jaguar": 50, "toyota": 56, "honda": 52,
+    "alfa-romeo": 60, "bmw-sauber": 46, "caterham": 44, "marussia": 46, "manor": 40,
+    "hrt": 40, "virgin": 38, "super-aguri": 36, "lotus-f1": 50, "lotus-racing": 30,
+    "stewart": 40, "prost": 36, "ligier": 42, "march": 40, "arrows": 44, "maserati": 50,
+    "vanwall": 32, "brm": 40, "cooper": 44, "matra": 34, "wolf": 26, "hesketh": 34,
+    "shadow": 26, "toleman": 40, "cadillac": 60, "audi": 62, "andrea-moda": 30, "life": 28
+  },
+  "circuit": {
+    "monaco": 100, "silverstone": 95, "monza": 95, "spa-francorchamps": 94, "suzuka": 86,
+    "interlagos": 82, "melbourne": 78, "marina-bay": 80, "yas-marina": 78, "austin": 76,
+    "montreal": 76, "hungaroring": 72, "catalunya": 74, "zandvoort": 72, "imola": 76,
+    "nurburgring": 80, "hockenheimring": 66, "baku": 70, "jeddah": 66, "bahrain": 72,
+    "las-vegas": 74, "miami": 72, "spielberg": 72, "mexico-city": 66, "shanghai": 64,
+    "lusail": 58, "sepang": 58, "istanbul": 56, "paul-ricard": 54, "magny-cours": 46,
+    "indianapolis": 66, "watkins-glen": 44, "kyalami": 44, "estoril": 46, "mugello": 50,
+    "brands-hatch": 54, "adelaide": 48, "portimao": 48, "sirius": 46, "madring": 50,
+    "yeongam": 34, "buddh": 34, "valencia": 40, "fuji": 46, "jerez": 46
+  },
+  "engine": {
+    "ferrari": 100, "mercedes": 95, "honda": 90, "renault": 88, "ford": 66, "cosworth": 60,
+    "bmw": 66, "toyota": 56, "porsche": 56, "tag-heuer": 34, "rbpt": 50, "honda-rbpt": 46,
+    "audi": 56, "red-bull-ford": 50, "peugeot": 40, "lamborghini": 44, "yamaha": 34,
+    "climax": 34, "maserati": 46, "alfa-romeo": 46, "brm": 30, "matra": 30, "judd": 26,
+    "hart": 24, "mugen-honda": 30, "supertec": 18, "playlife": 16, "petronas": 26
+  },
+  "cult": {
+    "driver": [
+      "taki-inoue", "yuji-ide", "andrea-de-cesaris", "pastor-maldonado", "nikita-mazepin",
+      "nicholas-latifi", "max-chilton", "lella-lombardi", "giancarlo-baghetti", "jean-pierre-jabouille"
+    ],
+    "constructor": ["andrea-moda", "life", "hrt", "brawn"],
+    "circuit": ["caesars-palace", "pescara", "avus"],
+    "engine": ["life", "subaru"]
+  }
+}
