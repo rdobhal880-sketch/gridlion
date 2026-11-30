@@ -1,17 +1,17 @@
 /** Spoiler-free share text + an image card drawn on a canvas. */
-import { DNF_EMOJI, PURPLE_LAP, TIERS } from '../game/tiers.config';
+import { NO_ANSWER_EMOJI, PURPLE_LAP, TIERS } from '../game/tiers.config';
 import type { DayProgress } from './progress';
 
 export const fmtSpeed = (n: number) => n.toLocaleString('en-GB');
 
 export function emojiFor(tier: string): string {
   if (tier === 'purple') return PURPLE_LAP.emoji;
-  return TIERS.find((t) => t.id === tier)?.emoji ?? DNF_EMOJI;
+  return TIERS.find((t) => t.id === tier)?.emoji ?? NO_ANSWER_EMOJI;
 }
 
 export function shareText(p: DayProgress, url: string): string {
   const grid = p.answers.map((a) => emojiFor(a.tier)).join('');
-  const head = `GRIDLION ${p.archive ? 'Archive ' : ''}GP #${p.gp} 🏁 Top speed ${fmtSpeed(p.total)} km/h`;
+  const head = `GRIDLION ${p.mode === 'niche' ? 'NICHE ' : ''}${p.archive ? 'Archive ' : ''}GP #${p.gp} 🏁 Top speed ${fmtSpeed(p.total)} km/h`;
   return `${head}\n${grid}\n${url}`;
 }
 
@@ -55,7 +55,7 @@ export function drawShareCard(p: DayProgress): string {
   g.fillText('GRIDLION', 70, 160);
   g.font = '600 40px "Titillium Web", system-ui, sans-serif';
   g.fillStyle = '#9aa0a6';
-  g.fillText(`${p.archive ? 'ARCHIVE · ' : ''}GRAND PRIX #${p.gp} · ${p.date}`, 72, 220);
+  g.fillText(`${p.mode === 'niche' ? 'NICHE · ' : ''}${p.archive ? 'ARCHIVE · ' : ''}GRAND PRIX #${p.gp} · ${p.date}`, 72, 220);
   // speed
   g.fillStyle = '#f2f2f2';
   g.font = '800 190px "JetBrains Mono", ui-monospace, monospace';
@@ -69,10 +69,10 @@ export function drawShareCard(p: DayProgress): string {
     const x = 70 + i * (w + gap);
     g.fillStyle = colorFor(a.tier);
     g.fillRect(x, y, w, w);
-    g.fillStyle = a.tier === 'midfield' || a.tier === 'pole' ? '#0b0d10' : '#f2f2f2';
+    g.fillStyle = ['grandstand', 'fanzone', 'pole'].includes(a.tier) ? '#0b0d10' : '#f2f2f2';
     g.font = '800 34px "JetBrains Mono", monospace';
     g.textAlign = 'center';
-    g.fillText(a.speed ? `+${a.speed}` : 'DNF', x + w / 2, y + w / 2 + 12);
+    g.fillText(a.speed ? `+${a.speed}` : '0', x + w / 2, y + w / 2 + 12);
     g.textAlign = 'start';
     g.fillStyle = '#9aa0a6';
     g.font = '600 26px "Titillium Web", sans-serif';

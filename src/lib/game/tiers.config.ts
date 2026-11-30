@@ -13,7 +13,7 @@
  */
 
 export type TierId =
-  | 'grandstand' | 'midfield' | 'points' | 'podium' | 'pole' | 'parcferme' | 'backmarker' | 'purple';
+  | 'grandstand' | 'fanzone' | 'midfield' | 'points' | 'podium' | 'frontrow' | 'pole' | 'parcferme' | 'backmarker' | 'purple';
 
 export interface TierDef {
   id: TierId;
@@ -29,14 +29,17 @@ export interface TierDef {
   blurb: string;
 }
 
+/** Nine tiers from most obvious to rarest (plus the Purple Lap gem). */
 export const TIERS: TierDef[] = [
-  { id: 'grandstand', name: 'Grandstand', maxPct: 10, speed: [5, 15], color: '#9aa0a6', emoji: '⬛', icon: '👥', blurb: 'What the whole crowd says' },
-  { id: 'midfield', name: 'Midfield', maxPct: 30, speed: [20, 35], color: '#f2f2f2', emoji: '⬜', icon: '▤', blurb: 'Solid, safe, seen it before' },
-  { id: 'points', name: 'Points Finish', maxPct: 50, speed: [40, 60], color: '#2ecc71', emoji: '🟩', icon: '＋', blurb: 'In the points' },
-  { id: 'podium', name: 'Podium', maxPct: 70, speed: [65, 90], color: '#d4a64a', emoji: '🟧', icon: '🏆', blurb: 'Champagne-worthy' },
-  { id: 'pole', name: 'Pole Position', maxPct: 88, speed: [95, 130], color: '#ffd400', emoji: '🟨', icon: 'P1', blurb: 'Yellow sector, top of the timesheet' },
-  { id: 'parcferme', name: 'Parc Fermé', maxPct: 97, speed: [135, 180], color: '#1f5bff', emoji: '🟦', icon: '🔒', blurb: 'A sealed-garage deep cut' },
-  { id: 'backmarker', name: 'Backmarker Legend', maxPct: 100, speed: [185, 230], color: '#b3121b', emoji: '🟥', icon: '🎞', blurb: 'Straight from the archive reel' },
+  { id: 'grandstand', name: 'Grandstand', maxPct: 8, speed: [5, 12], color: '#8d939b', emoji: '⬛', icon: '👥', blurb: 'What the whole crowd says' },
+  { id: 'fanzone', name: 'Fan Zone', maxPct: 18, speed: [15, 25], color: '#c9ced4', emoji: '⬜', icon: '🎌', blurb: 'Every fan knows this one' },
+  { id: 'midfield', name: 'Midfield', maxPct: 30, speed: [28, 40], color: '#a47148', emoji: '🟫', icon: '▤', blurb: 'Solid, safe, seen it before' },
+  { id: 'points', name: 'Points Finish', maxPct: 44, speed: [45, 60], color: '#22c55e', emoji: '🟩', icon: '＋', blurb: 'In the points' },
+  { id: 'podium', name: 'Podium', maxPct: 58, speed: [65, 85], color: '#f59e0b', emoji: '🟧', icon: '🏆', blurb: 'Champagne-worthy' },
+  { id: 'frontrow', name: 'Front Row', maxPct: 70, speed: [90, 110], color: '#fb7185', emoji: '🔶', icon: 'P2', blurb: 'Starting right at the front' },
+  { id: 'pole', name: 'Pole Position', maxPct: 82, speed: [115, 140], color: '#ffd400', emoji: '🟨', icon: 'P1', blurb: 'Yellow sector, top of the timesheet' },
+  { id: 'parcferme', name: 'Parc Fermé', maxPct: 93, speed: [145, 180], color: '#1f5bff', emoji: '🟦', icon: '🔒', blurb: 'A sealed-garage deep cut' },
+  { id: 'backmarker', name: 'Backmarker Legend', maxPct: 100, speed: [185, 230], color: '#c0141f', emoji: '🟥', icon: '🎞', blurb: 'Straight from the archive reel' },
 ];
 
 export const PURPLE_LAP: TierDef = {
@@ -50,11 +53,11 @@ export const RARITY_SOFTMAX_T = 12;
 /** 0 = pure pick-share, 1 = pure rank percentile. */
 export const RARITY_RANK_BLEND = 0.5;
 
-/** Share-grid emoji for an answer that scored nothing. */
-export const DNF_EMOJI = '✖️';
+/** Share-grid emoji for a prompt where the clock ran out. */
+export const NO_ANSWER_EMOJI = '✖️';
 
-/** A DNF / red flag scores nothing. */
-export const DNF_SPEED = 0;
+/** Running out of time scores nothing. */
+export const NO_ANSWER_SPEED = 0;
 
 /** "SAME AS THE WORLD CHAMPION" badge when you match the single most common answer. */
 export const WORLD_CHAMPION_BADGE = true;
@@ -65,5 +68,5 @@ export const DAILY_SECONDS_PER_PROMPT = 25;
 /** Red Flag rule: an answer can't be reused on another prompt the same day. */
 export const RED_FLAG_RULE = true;
 
-/** Unlimited: number of DNFs before you're retired. */
+/** Unlimited: number of timeouts before you're retired. */
 export const UNLIMITED_STRIKES = 3;

@@ -20,6 +20,8 @@ const FILLERS: Record<EntityKind, Set<string>> = {
     'internacional', 'grand', 'prix', 'gp', 'f1', 'de', 'di', 'do', 'del', 'la', 'le', 'des']),
   grandprix: new Set(['the', 'grand', 'prix', 'gp', 'f1', 'formula', 'one']),
   engine: new Set(['the', 'f1', 'engine', 'engines', 'power', 'unit']),
+  // Not 'f1': Ferrari's "F1-75" would collapse to a bare number.
+  car: new Set(['the', 'car', 'chassis']),
 };
 
 /** Lowercase, strip accents/punctuation/emoji, collapse whitespace. No filler removal. */
@@ -31,6 +33,7 @@ export function basicNormalize(input: unknown): string {
   s = s.toLowerCase();
   s = s.replace(/&/g, ' and ');
   s = s.replace(/['’‘`´.]/g, ''); // O'Connor → oconnor, B.A.R → bar
+  s = s.replace(/[\/\-]/g, ' '); // MP4/4 → mp4 4, F1-75 → f1 75
   s = s.replace(/[^a-z0-9]+/g, ' ');
   return s.trim().replace(/\s+/g, ' ');
 }

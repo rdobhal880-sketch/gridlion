@@ -3,7 +3,7 @@
  * so it never counts against first-load JS (and is cached by the browser / CDN).
  */
 import type { Database } from './types';
-import type { DailyPoolItem } from '../daily/types';
+import type { DailyPoolItem, Mode } from '../daily/types';
 import { F1DB } from './db';
 
 const BASE = process.env.NEXT_PUBLIC_DATA_BASE ?? '/data';
@@ -15,7 +15,7 @@ async function getJson<T>(name: string): Promise<T> {
 }
 
 let dbPromise: Promise<F1DB> | null = null;
-let poolPromise: Promise<DailyPoolItem[]> | null = null;
+const poolPromises = new Map<Mode, Promise<DailyPoolItem[]>>();
 
 export function loadDatabase(): Promise<F1DB> {
   if (!dbPromise) {
@@ -23,20 +23,23 @@ export function loadDatabase(): Promise<F1DB> {
       getJson<Database['meta']>('meta.json'), getJson<Database['countries']>('countries.json'),
       getJson<Database['drivers']>('drivers.json'), getJson<Database['constructors']>('constructors.json'),
       getJson<Database['circuits']>('circuits.json'), getJson<Database['engines']>('engines.json'),
-      getJson<Database['grandsPrix']>('grands-prix.json'), getJson<Database['races']>('races.json'),
-    ]).then(([meta, countries, drivers, constructors, circuits, engines, grandsPrix, races]) =>
-      new F1DB({ meta, countries, drivers, constructors, circuits, engines, grandsPrix, races }));
+      getJson<Database['grandsPrix']>('grands-prix.json'), getJson<Database['cars']>('cars.json'),
+      getJson<Database['races']>('races.json'),
+    ]).then(([meta, countries, drivers, constructors, circuits, engines, grandsPrix, cars, races]) =>
+      new F1DB({ meta, countries, drivers, constructors, circuits, engines, grandsPrix, cars, races }));
     dbPromise.catch(() => { dbPromise = null; });
   }
   return dbPromise;
 }
 
-export function loadDailyPool(): Promise<DailyPoolItem[]> {
-  if (!poolPromise) {
-    poolPromise = getJson<DailyPoolItem[]>('daily-pool.json');
-    poolPromise.catch(() => { poolPromise = null; });
+export function loadDailyPool(mode: Mode): Promise<DailyPoolItem[]> {
+  let p = poolPromises.get(mode);
+  if (!p) {
+    p = getJson<DailyPoolItem[]>(`daily-pool-${mode}.json`);
+    poolPromises.set(mode, p);
+    p.catch(() => poolPromises.delete(mode));
   }
-  return poolPromise;
+  return p;
 }
 
 export async function loadDenylist(): Promise<{ input: string; entity: string }[]> {

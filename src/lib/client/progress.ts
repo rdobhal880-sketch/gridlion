@@ -6,17 +6,21 @@ import type { Badge } from '../game/evaluate';
 import type { TierId } from '../game/tiers.config';
 import { DAILY_SECONDS_PER_PROMPT } from '../game/tiers.config';
 import { dayIndexForDate } from '../daily/schedule';
+import type { Mode } from '../daily/types';
 import { keysWithPrefix, readJSON, writeJSON } from './storage';
 
 export interface AnswerRecord {
   key: string;
   text: string;
   input: string;
-  status: 'ok' | 'dnf' | 'timeout';
+  status: 'ok' | 'timeout';
   entityId?: string;
   name?: string;
   corrected?: boolean;
-  tier: TierId | 'dnf';
+  /** 'none' = the clock ran out without a correct answer. */
+  tier: TierId | 'none';
+  /** Incorrect guesses before the answer (or before time ran out). */
+  misses?: number;
   speed: number;
   pct?: number;
   share?: number;
@@ -27,6 +31,7 @@ export interface AnswerRecord {
 }
 
 export interface DayProgress {
+  mode: Mode;
   date: string;
   gp: number;
   archive: boolean;
@@ -35,25 +40,27 @@ export interface DayProgress {
   shownAt: Record<number, number>;
   /** prompt index → ms spent in the "Which one?" picker (not counted against the clock) */
   pausedMs: Record<number, number>;
+  /** prompt index → incorrect guesses so far (survives reloads) */
+  misses?: Record<number, number>;
   finished: boolean;
   total: number;
 }
 
-const key = (date: string, archive: boolean) => `gridlion:${archive ? 'archive' : 'daily'}:${date}`;
+const key = (mode: Mode, date: string, archive: boolean) => `gridlion:${archive ? 'archive' : 'daily'}-${mode}:${date}`;
 
-export function loadProgress(date: string, gp: number, archive: boolean): DayProgress {
-  const p = readJSON<DayProgress | null>(key(date, archive), null);
-  if (p && p.date === date && Array.isArray(p.answers)) return p;
-  return { date, gp, archive, answers: [], shownAt: {}, pausedMs: {}, finished: false, total: 0 };
+export function loadProgress(mode: Mode, date: string, gp: number, archive: boolean): DayProgress {
+  const p = readJSON<DayProgress | null>(key(mode, date, archive), null);
+  if (p && p.date === date && p.mode === mode && Array.isArray(p.answers)) return p;
+  return { mode, date, gp, archive, answers: [], shownAt: {}, pausedMs: {}, finished: false, total: 0 };
 }
 
 export function saveProgress(p: DayProgress) {
   p.total = p.answers.reduce((s, a) => s + a.speed, 0);
-  writeJSON(key(p.date, p.archive), p);
+  writeJSON(key(p.mode, p.date, p.archive), p);
 }
 
-export function resetArchive(date: string) {
-  writeJSON(key(date, true), null);
+export function resetArchive(mode: Mode, date: string) {
+  writeJSON(key(mode, date, true), null);
 }
 
 /** Seconds left on prompt `i`, accounting for reloads and picker pauses. */
@@ -79,8 +86,8 @@ export interface Stats {
   tiers: Record<string, number>;
 }
 
-export function computeStats(todayIndex: number): Stats {
-  const days = keysWithPrefix('gridlion:daily:')
+export function computeStats(todayIndex: number, mode: Mode): Stats {
+  const days = keysWithPrefix(`gridlion:daily-${mode}:`)
     .map((k) => readJSON<DayProgress | null>(k, null))
     .filter((p): p is DayProgress => !!p && p.finished);
   const played = days.length;

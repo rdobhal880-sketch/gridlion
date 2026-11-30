@@ -1,6 +1,7 @@
 /**
  * Plays a full Daily Grand Prix in a real browser: Purple Lap, an obvious answer, a typo,
- * a real-but-wrong DNF, a "Which one?" picker (when today has a shared surname), a timeout,
+ * a real-but-wrong answer ("That's incorrect", then a right one), a "Which one?" picker (when today
+ * has a shared surname), a timeout,
  * then checks results, sharing, and that refreshing can't reroll.
  *
  * SHOTS=dir saves screenshots of each stage.
@@ -11,7 +12,8 @@ import { todaysPuzzle } from '../src/lib/daily/schedule';
 import { buildContext, evaluateInput } from '../src/lib/game/evaluate';
 import { resolvePrompt } from '../src/lib/game/prompts/templates';
 import type { DailyPoolItem } from '../src/lib/daily/types';
-import pool from '../data/generated/daily-pool.json';
+import normalPool from '../data/generated/daily-pool-normal.json';
+import nichePool from '../data/generated/daily-pool-niche.json';
 
 const db = loadDatabaseNode();
 const shots = process.env.SHOTS;
@@ -28,7 +30,7 @@ const typo = (name: string) => {
 };
 
 test('play a full Daily Grand Prix', async ({ page }, info) => {
-  const puzzle = todaysPuzzle(pool as DailyPoolItem[]);
+  const puzzle = todaysPuzzle(normalPool as unknown as DailyPoolItem[], Date.now(), 'normal');
   const ctxs = puzzle.prompts.map((p) => buildContext(db, resolvePrompt(p.spec, db), p.gem.id));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -36,8 +38,9 @@ test('play a full Daily Grand Prix', async ({ page }, info) => {
   await page.goto('/');
   await page.getByRole('button', { name: "LET'S RACE" }).or(page.getByRole('button', { name: 'NEXT' })).first().waitFor();
   await page.keyboard.press('Escape');
+  await page.waitForTimeout(800);
   await snap(page, '01-menu', info.project.name);
-  await page.getByRole('button', { name: /RACE|CONTINUE/ }).first().click();
+  await page.getByRole('button', { name: /Normal/ }).first().click();
   await page.getByRole('button', { name: 'START ENGINE' }).click();
   await snap(page, '02-lights', info.project.name);
 
@@ -58,14 +61,18 @@ test('play a full Daily Grand Prix', async ({ page }, info) => {
       answer = typo(target.name);
     }
     else if (i === 3) {
-      // A real entity of the right kind that does NOT fit this prompt → DNF.
+      // A real entity of the right kind that does NOT fit → "That's incorrect", keep trying.
       const wrong = db.entities(ctx.prompt.kind).filter((e) => !ctx.prompt.pool.has(e.id)).sort((a, b) => b.familiarity - a.familiarity)[0];
-      answer = wrong.name; expectTier = /DNF/;
+      await input.fill(wrong.name);
+      await input.press('Enter');
+      await expect(page.locator('#answer-feedback')).toContainText("That's incorrect");
+      await snap(page, '04-incorrect', info.project.name);
+      answer = db.get(ctx.prompt.kind, free[3])!.name;
     } else if (i === 4) {
-      // Unrecognised text first: it must NOT cost the prompt.
+      // Unrecognised text: also "That's incorrect", and it must NOT cost the prompt.
       await input.fill('zzqx notadriver');
       await input.press('Enter');
-      await expect(page.locator('main [role=alert]')).toContainText("couldn't find");
+      await expect(page.locator('#answer-feedback')).toContainText("That's incorrect");
       answer = db.get(ctx.prompt.kind, free[Math.floor(free.length * 0.85)])!.name;
     } else if (i === 5) {
       // Try a shared surname to trigger the picker, when one exists in this pool.
@@ -86,7 +93,7 @@ test('play a full Daily Grand Prix', async ({ page }, info) => {
       // Last prompt: let the clock run out.
       answer = '';
       await snap(page, '06-prompt', info.project.name);
-      await expect(page.getByText('OUT OF TIME').first()).toBeVisible({ timeout: 40_000 });
+      await expect(page.getByText('No correct answer in time')).toBeVisible({ timeout: 40_000 });
     }
     if (answer) {
       await input.fill(answer);
@@ -96,8 +103,9 @@ test('play a full Daily Grand Prix', async ({ page }, info) => {
     const next = page.getByRole('button', { name: /NEXT PROMPT|CHEQUERED FLAG/ });
     await next.waitFor({ timeout: 40_000 });
     if (expectTier) await expect(page.locator('main')).toContainText(expectTier);
-    if (i === 0) { await page.waitForTimeout(900); await snap(page, '04-purple', info.project.name); }
-    if (i === 3) { await expect(page.locator('main')).toContainText('Real '); await snap(page, '04-dnf', info.project.name); }
+    if (i === 0) { await page.waitForTimeout(1200); await snap(page, '04-purple', info.project.name); }
+    if (i === 1) { await page.waitForTimeout(1200); await snap(page, '04-grandstand', info.project.name); }
+    if (i === 3) await expect(page.locator('main')).toContainText('after 1 incorrect guess');
     if (i === 2) { await expect(page.locator('main s')).toBeVisible(); await snap(page, '04-corrected', info.project.name); }
     await expect(page.getByRole('region', { name: 'Results classification' })).toBeVisible();
     const accepted = ctx.score.order.find((id) => answer && db.get(ctx.prompt.kind, id)!.name === answer);
@@ -109,6 +117,8 @@ test('play a full Daily Grand Prix', async ({ page }, info) => {
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(puzzle.prompts[2].text, { timeout: 15_000 });
       continue;
     }
+    // Nothing may widen the page (on phones that shifts every tap).
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await next.click();
   }
 
@@ -124,9 +134,23 @@ test('play a full Daily Grand Prix', async ({ page }, info) => {
   expect(errors).toEqual([]);
 });
 
-test('archive replays a past day, marked as archive', async ({ page }) => {
+test('archive replays a past day in both modes, marked as archive', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gridlion:settings', JSON.stringify({ seenHowTo: true })));
   await page.goto('/#archive');
+  await page.getByRole('tab', { name: 'NICHE' }).click();
   await page.getByRole('button', { name: /GP #29/ }).click();
   await expect(page.getByText(/ARCHIVE · doesn't count toward your streak/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('main h2')).toContainText('NICHE');
+});
+
+test('niche mode: its own prompts, Purple Lap works', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('gridlion:settings', JSON.stringify({ seenHowTo: true })));
+  const puzzle = todaysPuzzle(nichePool as unknown as DailyPoolItem[], Date.now(), 'niche');
+  await page.goto('/#niche');
+  await page.getByRole('button', { name: 'START ENGINE' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(puzzle.prompts[0].text, { timeout: 15_000 });
+  await snap(page, '08-niche-prompt', info.project.name);
+  await page.getByLabel('Your answer').fill(puzzle.prompts[0].gem.name);
+  await page.getByLabel('Your answer').press('Enter');
+  await expect(page.locator('main')).toContainText('PURPLE LAP', { timeout: 10_000 });
 });

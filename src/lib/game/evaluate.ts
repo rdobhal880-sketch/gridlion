@@ -1,6 +1,6 @@
 /**
  * Turns a typed answer into a game outcome for one prompt:
- * matcher → constraint check → (picker | DNF with reason | red flag | tier + speed + badges).
+ * matcher → constraint check → (picker | "that's incorrect" (keep trying) | red flag | tier + speed + badges).
  */
 import type { AnyEntity, Driver, EntityKind } from '../data/types';
 import type { F1DB } from '../data/db';
@@ -18,7 +18,8 @@ export type Outcome =
   | { status: 'empty' }
   | { status: 'unknown'; input: string; reason: string }
   | { status: 'pick'; input: string; candidates: PickCandidate[]; reason: string }
-  | { status: 'dnf'; input: string; entityId: string; name: string; reason: string }
+  /** A real name that doesn't fit the prompt. The player keeps trying; `reason` is for logs/tests. */
+  | { status: 'incorrect'; input: string; entityId: string; name: string; reason: string }
   | { status: 'redflag'; input: string; entityId: string; name: string; reason: string }
   | {
     status: 'ok'; input: string; entityId: string; name: string;
@@ -64,6 +65,7 @@ export function hintFor(e: AnyEntity, db: F1DB): string {
     case 'circuit': return `${db.countryName(e.country)}`;
     case 'engine': return `${db.countryName(e.country)}`;
     case 'grandprix': return `${e.years[0]}–${e.years[e.years.length - 1]}`;
+    case 'car': return `${db.ctorName(e.constructorId)} · ${e.years[0]}${e.years.length > 1 ? `–${e.years[e.years.length - 1]}` : ''}`;
   }
 }
 
@@ -81,7 +83,7 @@ export function evaluateInput(raw: string, ctx: PromptContext, usedToday: Set<st
   const input = sanitizeInput(raw);
   if (!basicNormalize(input)) return { status: 'empty' };
   const r = resolve(input, ctx.index);
-  const kindWord = ctx.prompt.kind === 'grandprix' ? 'Grand Prix' : ctx.prompt.kind;
+  const kindWord = ctx.prompt.kind === 'grandprix' ? 'Grand Prix' : ctx.prompt.kind === 'car' ? 'car' : ctx.prompt.kind;
 
   if (r.type === 'none') {
     return { status: 'unknown', input, reason: `We couldn't find a ${kindWord} called "${input}".` };
@@ -100,18 +102,18 @@ export function evaluateInput(raw: string, ctx: PromptContext, usedToday: Set<st
     return { status: 'pick', input, candidates: candidates(valid, ctx), reason: 'More than one fits: which one?' };
   }
   // A typo was resolved to a name that doesn't fit, but a close alternative DOES fit:
-  // never DNF silently and never "correct" into a valid answer; ask instead.
+  // never mark it wrong silently and never "correct" into a valid answer; ask instead.
   if (altValid.length) {
     return { status: 'pick', input, candidates: candidates([...r.ids, ...altValid], ctx), reason: 'Which one did you mean?' };
   }
-  // Real entity (or entities), but none fits the prompt → DNF with a reason.
+  // Real entity (or entities), but none fits the prompt → "that's incorrect", keep trying.
   const ents = r.ids.map((id) => ctx.db.get(ctx.prompt.kind, id)!).sort((a, b) => b.familiarity - a.familiarity);
   const e = ents[0];
   const explain = ctx.prompt.template.explain?.(e, ctx.prompt.spec.p, ctx.db) ?? `Real ${kindWord}, but doesn't fit this prompt.`;
   const reason = ents.length > 1
     ? `None of the ${ents.length} ${kindWord}s called "${input}" fit. ${explain}`
     : explain;
-  return { status: 'dnf', input, entityId: e.id, name: e.name, reason };
+  return { status: 'incorrect', input, entityId: e.id, name: e.name, reason };
 }
 
 /** Evaluate a specific entity (after a picker choice, or from evaluateInput). */
@@ -120,7 +122,7 @@ export function evaluateEntity(id: string, input: string, ctx: PromptContext, us
   if (!e) return { status: 'unknown', input, reason: 'Unknown answer.' };
   if (!ctx.prompt.pool.has(id)) {
     const reason = ctx.prompt.template.explain?.(e, ctx.prompt.spec.p, ctx.db) ?? 'Doesn\'t fit this prompt.';
-    return { status: 'dnf', input, entityId: id, name: e.name, reason };
+    return { status: 'incorrect', input, entityId: id, name: e.name, reason };
   }
   if (RED_FLAG_RULE && usedToday.has(`${ctx.prompt.kind}:${id}`)) {
     return { status: 'redflag', input, entityId: id, name: e.name, reason: `${e.name} already scored for you today: every answer can only be used once per Grand Prix. Try someone else!` };

@@ -2,7 +2,7 @@
  * In-memory F1 database with lazily built indices. Pure: no I/O here (see load.ts / load-node.ts).
  */
 import type {
-  AnyEntity, Circuit, Constructor, Database, Driver, Engine, EntityKind, GrandPrix, Race,
+  AnyEntity, Car, Circuit, Constructor, Database, Driver, Engine, EntityKind, GrandPrix, Race,
 } from './types';
 import { POS } from './types';
 
@@ -15,6 +15,7 @@ export class F1DB {
   readonly circuits: Circuit[];
   readonly engines: Engine[];
   readonly grandsPrix: GrandPrix[];
+  readonly cars: Car[];
   readonly races: Race[];
   private byKind: Record<EntityKind, Map<string, AnyEntity>>;
   private cache = new Map<string, unknown>();
@@ -26,6 +27,7 @@ export class F1DB {
     this.circuits = raw.circuits;
     this.engines = raw.engines;
     this.grandsPrix = raw.grandsPrix;
+    this.cars = raw.cars ?? [];
     this.races = raw.races;
     this.byKind = {
       driver: new Map(raw.drivers.map((e) => [e.id, e])),
@@ -33,6 +35,7 @@ export class F1DB {
       circuit: new Map(raw.circuits.map((e) => [e.id, e])),
       engine: new Map(raw.engines.map((e) => [e.id, e])),
       grandprix: new Map(raw.grandsPrix.map((e) => [e.id, e])),
+      car: new Map((raw.cars ?? []).map((e) => [e.id, e])),
     };
   }
 
@@ -46,6 +49,7 @@ export class F1DB {
       case 'circuit': return this.circuits;
       case 'engine': return this.engines;
       case 'grandprix': return this.grandsPrix;
+      case 'car': return this.cars;
     }
   }
 
@@ -57,6 +61,7 @@ export class F1DB {
   circuit(id: string) { return this.byKind.circuit.get(id) as Circuit | undefined; }
   engine(id: string) { return this.byKind.engine.get(id) as Engine | undefined; }
   gp(id: string) { return this.byKind.grandprix.get(id) as GrandPrix | undefined; }
+  car(id: string) { return this.byKind.car.get(id) as Car | undefined; }
 
   /** Memoise an expensive derived value. */
   memo<T>(key: string, fn: () => T): T {

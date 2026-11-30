@@ -12,7 +12,7 @@ export function loadDatabaseNode(dir = resolve(__dirname, '../../../data/generat
   const raw: Database = {
     meta: j('meta.json'), countries: j('countries.json'), drivers: j('drivers.json'),
     constructors: j('constructors.json'), circuits: j('circuits.json'), engines: j('engines.json'),
-    grandsPrix: j('grands-prix.json'), races: j('races.json'),
+    grandsPrix: j('grands-prix.json'), cars: j('cars.json'), races: j('races.json'),
   };
   cached = new F1DB(raw);
   return cached;

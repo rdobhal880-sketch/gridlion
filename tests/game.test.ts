@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import pool from '../data/generated/daily-pool.json';
+import normalPool from '../data/generated/daily-pool-normal.json';
+import nichePool from '../data/generated/daily-pool-niche.json';
 import type { DailyPoolItem } from '../src/lib/daily/types';
 import {
   DAY_MS, LAUNCH_DATE_UTC, dailyPuzzle, dateKeyFor, dayIndexAt, dayIndexForDate, epochLength, epochSchedule, msUntilNextDay, todaysPuzzle,
@@ -11,7 +12,8 @@ import { TEMPLATES, resolvePrompt } from '../src/lib/game/prompts/templates';
 import { UnlimitedGenerator, totalPromptCount, MIN_POOL, MAX_POOL, levelsFor } from '../src/lib/unlimited/generator';
 import { db, play, okId } from './helpers';
 
-const POOL = pool as DailyPoolItem[];
+const POOL = normalPool as unknown as DailyPoolItem[];
+const NICHE = nichePool as unknown as DailyPoolItem[];
 
 describe('seeded RNG', () => {
   it('is deterministic', () => {
@@ -27,16 +29,32 @@ describe('seeded RNG', () => {
   });
 });
 
-describe('daily pool', () => {
-  it('has 400+ prompts, each with a gem and a fun fact', () => {
+describe('daily pools (Normal + Niche)', () => {
+  it('each has 400+ prompts, each with a valid gem and a fun fact', () => {
     expect(POOL.length).toBeGreaterThanOrEqual(400);
-    for (const p of POOL) {
+    expect(NICHE.length).toBeGreaterThanOrEqual(400);
+    for (const p of [...POOL, ...NICHE]) {
       expect(p.gem.id).toBeTruthy();
       expect(p.gem.fact.length).toBeGreaterThan(20);
       const rp = resolvePrompt(p.spec, db);
       expect(rp.pool.has(p.gem.id)).toBe(true); // the gem is a valid answer
       expect(rp.text).toBe(p.text);
     }
+  });
+  it('Niche never repeats a Normal prompt, and Normal is about better-known subjects', () => {
+    const normalKeys = new Set(POOL.map((p) => p.key));
+    expect(NICHE.filter((p) => normalKeys.has(p.key))).toEqual([]);
+    expect(POOL.every((p) => p.mode === 'normal') && NICHE.every((p) => p.mode === 'niche')).toBe(true);
+    const avgGemFam = (pool: DailyPoolItem[]) => pool.reduce((s, p) => s + db.get(p.kind, p.gem.id)!.familiarity, 0) / pool.length;
+    expect(avgGemFam(POOL)).toBeGreaterThan(avgGemFam(NICHE));
+    expect(POOL.some((p) => p.category === 'race')).toBe(false);
+  });
+  it('the two modes deal different prompts on the same day', () => {
+    const day = 40;
+    const a = dailyPuzzle(POOL, day, 'normal').prompts.map((p) => p.key);
+    const b = dailyPuzzle(NICHE, day, 'niche').prompts.map((p) => p.key);
+    expect(a.filter((k) => b.includes(k))).toEqual([]);
+    for (let d = 0; d < 60; d++) expect(new Set(dailyPuzzle(NICHE, d, 'niche').prompts.map((p) => p.category)).size).toBe(7);
   });
   it('the gem is never the most familiar answer and is gettable', () => {
     for (const p of POOL.slice(0, 120)) {
@@ -84,7 +102,7 @@ describe('daily schedule', () => {
   });
   it('no prompt repeats within an epoch', () => {
     const len = epochLength(POOL);
-    expect(len).toBeGreaterThanOrEqual(50);
+    expect(len).toBeGreaterThanOrEqual(40);
     for (let e = 0; e < 8; e++) for (const day of epochSchedule(POOL, e)) expect(new Set(day.map((p) => p.category)).size).toBe(7);
     for (const epoch of [0, 1]) {
       const keys = epochSchedule(POOL, epoch).flat().map((p) => p.key);
@@ -101,8 +119,8 @@ describe('daily schedule', () => {
 
 describe('tiers & speed', () => {
   it('percentile → tier boundaries', () => {
-    expect([0, 9.9, 10, 29.9, 30, 50, 70, 88, 97, 100].map((p) => tierFor(p).id)).toEqual(
-      ['grandstand', 'grandstand', 'midfield', 'midfield', 'points', 'podium', 'pole', 'parcferme', 'backmarker', 'backmarker']);
+    expect([0, 7.9, 8, 18, 30, 44, 58, 70, 82, 93, 100].map((p) => tierFor(p).id)).toEqual(
+      ['grandstand', 'grandstand', 'fanzone', 'midfield', 'points', 'podium', 'frontrow', 'pole', 'parcferme', 'backmarker', 'backmarker']);
   });
   it('speed stays inside each tier\'s range and rises with rarity', () => {
     let last = -1;
@@ -115,7 +133,7 @@ describe('tiers & speed', () => {
       last = s;
     }
     expect(purpleLapSpeed()).toBe(300);
-    expect(TIERS).toHaveLength(7);
+    expect(TIERS).toHaveLength(9);
   });
   it('rarity is relative to the prompt: same driver, different tier', () => {
     const spanish = play('d-nat', { country: 'spain' }, 'Fernando Alonso');
@@ -132,6 +150,7 @@ describe('tiers & speed', () => {
       expect(gilles.status === 'ok' && larini.status === 'ok' && larini.pct > gilles.pct).toBe(true);
     }
     // …but the same driver is a different tier on a narrower prompt.
+    expect(TIERS.map((t) => t.speed[0])).toEqual([...TIERS.map((t) => t.speed[0])].sort((x, y) => x - y));
     const kubica = [play('d-nat', { country: 'poland' }, 'Kubica'), play('d-team', { team: 'williams' }, 'Kubica')];
     expect(kubica.every((o) => o.status === 'ok')).toBe(true);
     if (kubica[0].status === 'ok' && kubica[1].status === 'ok') expect(kubica[0].tier.id).not.toBe(kubica[1].tier.id);
@@ -162,6 +181,30 @@ describe('tiers & speed', () => {
     expect(ps.observed).toBe(true);
     expect(ps.order[0]).toBe('nicola-larini');
     expect(chooseGem(ents, ps)?.id).not.toBe('nicola-larini');
+  });
+});
+
+describe('cars as answers', () => {
+  it.each([
+    ['car-team', { team: 'ferrari' }, 'F2004', 'ferrari-f2004'],
+    ['car-team', { team: 'ferrari' }, 'ferrari f2004', 'ferrari-f2004'],
+    ['car-team', { team: 'mclaren' }, 'MP4/4', 'mclaren-mp4-4'],
+    ['car-team', { team: 'mclaren' }, 'mp4-4', 'mclaren-mp4-4'],
+    ['car-team', { team: 'lotus' }, 'Lotus 72D', 'lotus-72'],
+    ['car-team', { team: 'lotus' }, 'lotus 72', 'lotus-72'],
+    ['car-team', { team: 'williams' }, 'FW14B', 'williams-fw14'],
+    ['car-team', { team: 'red-bull' }, 'RB19', 'red-bull-rb19'],
+    ['car-team', { team: 'mercedes' }, 'W11', 'mercedes-f1-w11'],
+    ['car-team', { team: 'tyrrell' }, 'P34', 'tyrrell-p34'],
+  ] as [string, Record<string, string>, string, string][])('%s %j: "%s" → %s', (t, p, input, id) => {
+    expect(okId(play(t, p, input))).toBe(id);
+  });
+  it('a real car from the wrong team is "incorrect"', () => {
+    expect(play('car-team', { team: 'ferrari' }, 'MP4/4').status).toBe('incorrect');
+  });
+  it('car prompts have answers for every slot', () => {
+    expect(db.cars.length).toBeGreaterThan(500);
+    expect(resolvePrompt({ t: 'car-team', p: { team: 'ferrari' } }, db).pool.size).toBeGreaterThan(50);
   });
 });
 

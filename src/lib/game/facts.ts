@@ -1,5 +1,5 @@
 /** Data-derived facts for the Purple Lap reveal. Every fact is computed, never hand-written. */
-import type { AnyEntity, Constructor, Driver } from '../data/types';
+import type { AnyEntity, Car, Constructor, Driver } from '../data/types';
 import type { F1DB } from '../data/db';
 import type { ResolvedPrompt } from './prompts/templates';
 
@@ -22,6 +22,11 @@ export function genericFact(e: AnyEntity, db: F1DB): string {
     case 'circuit': return `${e.name} hosted ${plural(e.races, 'World Championship race')} (${span(e.years[0], e.years[e.years.length - 1])}).`;
     case 'engine': return `${e.name} engines started ${plural(e.starts, 'race')}${e.wins ? ` and won ${e.wins}` : ''} (${span(e.years[0], e.years[e.years.length - 1])}).`;
     case 'grandprix': return `The ${e.name} has been held ${plural(e.years.length, 'time')} (${span(e.years[0], e.years[e.years.length - 1])}).`;
+    case 'car': {
+      const c = e as Car;
+      const ds = c.drivers.map((id) => db.driver(id)?.name).filter(Boolean) as string[];
+      return `The ${c.name} raced ${c.years.length === 1 ? `in ${c.years[0]}` : `from ${c.years[0]} to ${c.years[c.years.length - 1]}`}${ds.length ? `, driven by ${ds.slice(0, 3).join(', ')}${ds.length > 3 ? ' and others' : ''}` : ''}.`;
+    }
   }
 }
 

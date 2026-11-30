@@ -10,3 +10,4 @@ playwright-report
 public/data
 .scratch
 dist-artifact
+next-env.d.ts

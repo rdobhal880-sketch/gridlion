@@ -2,7 +2,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
 import type { F1DB } from '@/lib/data/db';
-import type { DailyPoolItem } from '@/lib/daily/types';
+import type { DailyPoolItem, Mode } from '@/lib/daily/types';
 import { loadDailyPool, loadDatabase, loadDenylist } from '@/lib/data/load';
 import { dayIndexAt, dayIndexForDate } from '@/lib/daily/schedule';
 import { configureAudio, unlockAudio } from '@/lib/client/audio';
@@ -15,9 +15,9 @@ import { Faq, HowToPlay, SettingsPanel } from './Modals';
 // The game screen (matcher, templates, animations) is loaded only when a race starts.
 const DailyGame = dynamic(() => import('./DailyGame'), { ssr: false, loading: () => <p className="label animate-pulse py-20 text-center text-2xl text-mute">ROLLING OUT OF THE GARAGE…</p> });
 
-interface Data { db: F1DB; pool: DailyPoolItem[]; deny: { input: string; entity: string }[] }
+interface Data { db: F1DB; pools: Record<Mode, DailyPoolItem[]>; deny: { input: string; entity: string }[] }
 
-/** Routes on location.hash: '' menu · #daily · #archive · #archive-YYYY-MM-DD · #faq */
+/** Routes on location.hash: '' menu · #daily (Normal) · #niche · #archive · #archive-normal-YYYY-MM-DD · #archive-niche-YYYY-MM-DD · #faq */
 function useHash(): [string, (h: string) => void] {
   const [hash, setHash] = useState('');
   useEffect(() => {
@@ -54,8 +54,8 @@ export default function App() {
   // Load the database lazily (after first paint) — never part of first-load JS.
   const load = useCallback(() => {
     setError(null);
-    Promise.all([loadDatabase(), loadDailyPool(), loadDenylist()])
-      .then(([db, pool, deny]) => setData({ db, pool, deny }))
+    Promise.all([loadDatabase(), loadDailyPool('normal'), loadDailyPool('niche'), loadDenylist()])
+      .then(([db, normal, niche, deny]) => setData({ db, pools: { normal, niche }, deny }))
       .catch((e: Error) => setError(e.message));
   }, []);
   useEffect(() => {
@@ -64,12 +64,15 @@ export default function App() {
   }, [load]);
 
   const route = hash.startsWith('archive-') ? 'archive-day' : hash || 'menu';
-  const archiveDate = route === 'archive-day' ? hash.slice('archive-'.length) : null;
+  // #archive-niche-2026-11-29, #archive-normal-2026-11-29 (or the older #archive-2026-11-29 = Normal)
+  const archiveMatch = route === 'archive-day' ? /^archive-(?:(normal|niche)-)?(\d{4}-\d{2}-\d{2})$/.exec(hash) : null;
+  const archiveMode: Mode = (archiveMatch?.[1] as Mode) ?? 'normal';
+  const archiveDate = archiveMatch?.[2] ?? null;
   const today = dayIndexAt(Date.now());
-  const archiveIdx = archiveDate && /^\d{4}-\d{2}-\d{2}$/.test(archiveDate) ? dayIndexForDate(archiveDate) : null;
+  const archiveIdx = archiveDate ? dayIndexForDate(archiveDate) : null;
   const archiveValid = archiveIdx !== null && archiveIdx >= 0 && archiveIdx < today;
 
-  const needsData = route === 'daily' || route === 'archive-day';
+  const needsData = route === 'daily' || route === 'niche' || route === 'archive-day';
 
   return (
     <div className="min-h-screen" onPointerDown={unlockAudio} onKeyDown={unlockAudio}>
@@ -102,15 +105,17 @@ export default function App() {
                 )}
               </div>
             )}
-            {route === 'daily' && data && (
-              <DailyGame key={`d${today}-${dayKey}`} {...data} dayIndex={today} archive={false} onExit={() => go('')} onArchive={() => go('archive')} />
+            {(route === 'daily' || route === 'niche') && data && (
+              <DailyGame key={`${route}${today}-${dayKey}`} db={data.db} deny={data.deny} pool={data.pools[route === 'niche' ? 'niche' : 'normal']} mode={route === 'niche' ? 'niche' : 'normal'}
+                dayIndex={today} archive={false} onExit={() => go('')} onArchive={() => go('archive')} />
             )}
             {route === 'archive-day' && data && (archiveValid ? (
-              <DailyGame key={`a${archiveIdx}`} {...data} dayIndex={archiveIdx!} archive onExit={() => go('')} onArchive={() => go('archive')} />
+              <DailyGame key={`a${archiveMode}${archiveIdx}`} db={data.db} deny={data.deny} pool={data.pools[archiveMode]} mode={archiveMode}
+                dayIndex={archiveIdx!} archive onExit={() => go('')} onArchive={() => go('archive')} />
             ) : (
               <p className="px-4 py-20 text-center text-lg">That Grand Prix isn&apos;t in the archive. <button className="underline" onClick={() => go('archive')}>Open the archive</button></p>
             ))}
-            {!['menu', 'archive', 'faq', 'daily', 'archive-day'].includes(route) && <Menu go={go} onHowTo={() => setHowTo(true)} />}
+            {!['menu', 'archive', 'faq', 'daily', 'niche', 'archive-day'].includes(route) && <Menu go={go} onHowTo={() => setHowTo(true)} />}
           </motion.div>
         </AnimatePresence>
       </main>

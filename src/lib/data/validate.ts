@@ -7,14 +7,14 @@ export function validateDatabase(db: F1DB): { errors: string[]; warnings: string
   const warnings: string[] = [];
   const thisYear = db.meta.currentSeason;
 
-  for (const kind of ['driver', 'constructor', 'circuit', 'engine', 'grandprix'] as const) {
+  for (const kind of ['driver', 'constructor', 'circuit', 'engine', 'grandprix', 'car'] as const) {
     const seen = new Set<string>();
     for (const e of db.entities(kind)) {
       if (seen.has(e.id)) errors.push(`duplicate ${kind} id ${e.id}`);
       seen.add(e.id);
       if (!e.name?.trim()) errors.push(`${kind} ${e.id} has no name`);
       if (!(e.familiarity >= 0 && e.familiarity <= 100)) errors.push(`${kind} ${e.id} familiarity out of range: ${e.familiarity}`);
-      if (!e.aliases.length && kind !== 'engine') warnings.push(`${kind} ${e.id} (${e.name}) has no aliases`);
+      if (!e.aliases.length && kind !== 'engine' && kind !== 'car') warnings.push(`${kind} ${e.id} (${e.name}) has no aliases`);
     }
   }
 
@@ -40,6 +40,10 @@ export function validateDatabase(db: F1DB): { errors: string[]; warnings: string
     if (!r.rows.length) errors.push(`race ${r.id} has no results`);
     if (r.rows.filter((x) => x[3] === 1).length < 1) errors.push(`race ${r.year} ${r.gp} has no winner`);
     for (const [d, c] of r.rows) if (!db.drivers[d] || (c >= 0 && !db.constructors[c])) errors.push(`race ${r.id} bad row index`);
+  }
+  for (const c of db.cars) {
+    if (!db.ctor(c.constructorId)) errors.push(`car ${c.id} unknown constructor ${c.constructorId}`);
+    if (!c.years.length) errors.push(`car ${c.id} never raced`);
   }
   const champs = db.drivers.reduce((n, d) => n + d.titles.length, 0);
   if (champs !== db.meta.latestCompletedSeason - 1950 + 1) errors.push(`expected one champion per completed season, found ${champs}`);

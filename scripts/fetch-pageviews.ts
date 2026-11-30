@@ -35,7 +35,7 @@ async function get(url: string): Promise<any> {
 }
 
 const SUFFIX: Record<EntityKind, string> = {
-  driver: ' (racing driver)', constructor: ' (Formula One team)', circuit: '', engine: '', grandprix: '',
+  driver: ' (racing driver)', constructor: ' (Formula One team)', circuit: '', engine: '', grandprix: '', car: '',
 };
 
 /** Try likely article titles; return the first that has pageview data. */
@@ -55,7 +55,7 @@ async function monthlyAverage(kind: EntityKind, id: string, name: string, full?:
 }
 
 async function main() {
-  const kinds: EntityKind[] = ['driver', 'constructor', 'circuit', 'engine', 'grandprix'];
+  const kinds: EntityKind[] = ['driver', 'constructor', 'circuit', 'engine', 'grandprix', 'car'];
   for (const kind of kinds) {
     out[kind] ??= {};
     const list = db.entities(kind);

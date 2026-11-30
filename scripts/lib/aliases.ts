@@ -2,10 +2,10 @@
  * Builds each entity's alias list = automatic aliases + hand-curated ones (data/manual/aliases.json).
  * Stored raw (not normalised) so changes to normalisation don't require a rebuild.
  */
-import type { Circuit, Constructor, Driver, Engine, GrandPrix } from '../../src/lib/data/types';
+import type { Car, Circuit, Constructor, Driver, Engine, GrandPrix } from '../../src/lib/data/types';
 import { basicNormalize } from '../../src/lib/matcher/normalize';
 
-interface All { drivers: Driver[]; constructors: Constructor[]; circuits: Circuit[]; engines: Engine[]; grandsPrix: GrandPrix[] }
+interface All { drivers: Driver[]; constructors: Constructor[]; circuits: Circuit[]; engines: Engine[]; grandsPrix: GrandPrix[]; cars: Car[] }
 
 const stripSuffix = (s: string) => s.replace(/,?\s+(jr\.?|sr\.?|junior|senior|ii|iii)$/i, '').trim();
 
@@ -54,12 +54,14 @@ export function buildAutoAliases(all: All, manual: Record<string, Record<string,
   }
   for (const e of all.engines) e.aliases = finalize(e.name, m('engine', e.id));
   for (const g of all.grandsPrix) g.aliases = finalize(g.name, [...g.aliases, ...m('grandprix', g.id)]);
+  for (const c of all.cars) c.aliases = finalize(c.name, [...c.aliases, ...m('car', c.id)]);
 
   // Warn about manual alias ids that don't exist (typos in aliases.json).
   const ids: Record<string, Set<string>> = {
     driver: new Set(all.drivers.map((d) => d.id)), constructor: new Set(all.constructors.map((c) => c.id)),
     circuit: new Set(all.circuits.map((c) => c.id)), engine: new Set(all.engines.map((e) => e.id)),
     grandprix: new Set(all.grandsPrix.map((g) => g.id)),
+    car: new Set(all.cars.map((c) => c.id)),
   };
   for (const [kind, map] of Object.entries(manual)) {
     if (kind.startsWith('_')) continue;

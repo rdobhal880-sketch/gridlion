@@ -1,6 +1,6 @@
 # GRIDLION 🏁
 
-**The F1 rarity game.** Seven prompts a day, the same for everyone. Name a valid answer: the rarer it is, the faster you go.
+**The F1 rarity game.** Two daily Grands Prix (**Normal** for every fan, **Niche** for the anoraks), seven prompts each, the same for everyone. Keep guessing until you name a valid answer: the rarer it is, the faster you go.
 "Name a driver who raced for Ferrari": Lewis Hamilton barely moves the needle; Nicola Larini sends you flying.
 
 Unofficial fan game, not affiliated with Formula 1, the FIA or any team. F1 data: [f1db](https://github.com/f1db/f1db) (CC BY 4.0).
@@ -13,6 +13,7 @@ Unofficial fan game, not affiliated with Formula 1, the FIA or any team. F1 data
 |---|---|---|
 | 1 | Data pipeline · familiarity scoring · matcher · prompt engine · tests | ✅ done |
 | 2 | Daily Grand Prix (single player), animations, sound, sharing, archive | ✅ done |
+| 2.5 | Normal + Niche modes, 9 tiers, cars as answers, keep-guessing ("That's incorrect"), Krillion-style in-place reveal | ✅ done |
 | 3 | Unlimited mode UI (generator + never-repeat engine already built and tested) | next |
 | 4 | Accounts (Supabase + Google), synced stats, themed packs, server-checked leaderboards | |
 | 5 | Multiplayer: Engine Blow Party → Head-to-Head Qualifying → Friends League | |
@@ -23,7 +24,7 @@ Unofficial fan game, not affiliated with Formula 1, the FIA or any team. F1 data
 ```bash
 npm install
 npm run dev            # http://localhost:3000
-npm test               # 295 unit tests (matcher, schedule, scoring, templates, data)
+npm test               # 309 unit tests (matcher, schedule, scoring, templates, cars, modes, data)
 npm run build          # static export → out/
 npx playwright install chromium && npm run e2e   # plays a full Daily GP in a browser (desktop + mobile)
 ```
@@ -50,7 +51,7 @@ The brief weights familiarity 35% on Wikipedia pageviews. `npm run fetch-pagevie
 |---|---|
 | `src/lib/game/tiers.config.ts` | Tier thresholds, km/h ranges, Purple Lap bonus, timer, Red Flag rule |
 | `src/lib/game/familiarity.config.ts` | Familiarity blend weights |
-| `data/manual/fame.json` | Hand-rated name recognition, plus **cult** answers (these trigger *Undercut Failed*) |
+| `data/manual/fame.json` | Hand-rated name recognition (drivers, teams, circuits, engines, **cars**), plus **cult** answers (these trigger *Undercut Failed*) |
 | `data/manual/aliases.json` | Nicknames and extra names (Checo, Iceman, COTA…) |
 | `data/manual/denylist.json` | Fuzzy matches the matcher must never make |
 | `data/manual/display-names.json` | Clearer circuit names for prompts |
@@ -64,7 +65,7 @@ After editing any `data/manual` file: `npm run build-data && npm run build-daily
 **Matcher** (`src/lib/matcher/`), a pure function, run in this order:
 normalise (accents, punctuation, filler words) → exact name/alias → initial + surname ("M. Schumacher") → word-order-free match → Damerau–Levenshtein fuzzy (edit budget scales with length) → Double Metaphone sound-alikes.
 
-- It resolves against **every** entity of the kind, then checks the prompt's constraints. A real-but-wrong answer is never "corrected" into a valid one: you get a DNF with the reason.
+- It resolves against **every** entity of the kind, then checks the prompt's constraints. A real-but-wrong answer is never "corrected" into a valid one: it's "That's incorrect" and you keep guessing.
 - A shared surname ("Schumacher") is auto-picked when only one person fits the prompt; otherwise a *Which one?* picker appears, and the clock pauses while it's open.
 - When two different names are about equally close, it asks instead of guessing.
 - When a typo sounds like a much more famous name ("lekler" → Leclerc over Michel Leclère), it picks the famous one, unless only the obscure one fits the prompt; then it asks.
@@ -73,9 +74,9 @@ normalise (accents, punctuation, filler words) → exact name/alias → initial 
 
 **Rarity**: always relative to the prompt. It blends rank-in-pool with an estimated pick-share (softmax of familiarity); the most obvious answer is always 0th percentile. Observed answer counts replace the estimates once 200+ answers exist.
 
-**Prompts** (`src/lib/game/prompts/templates.ts`): 84 templates × slots = **10,262** distinct prompts, each with 8–2,000 valid answers computed from the data. Nothing is hand-written.
+**Prompts** (`src/lib/game/prompts/templates.ts`): 90 templates × slots = **10,465** distinct prompts, each with 8–2,000 valid answers computed from the data. Answers can be drivers, teams, circuits, engine makers, Grands Prix or **cars** (784 models; lettered variants such as Lotus 72B/C/D/E are merged into one model). Nothing is hand-written.
 
-**Daily pool** (`scripts/build-daily-pool.ts`): 448 curated prompts (64 easy, 128 medium, 128 hard, 64 very hard, 64 wildcard). Each has a **Purple Lap** gem chosen for rarity × fun (won on debut, one-time winners, champions, cult heroes) that is still gettable, plus a fact computed from the data. No entity is the gem more than twice.
+**Daily pools** (`scripts/build-daily-pool.ts`): two curated pools. **Normal** (~430 prompts) has famous subjects, the 1970s onwards, plenty of obvious answers and well-known gems. **Niche** (448 prompts) has recognisable questions with deep-cut answers: older eras, stacked constraints and single races, and it never repeats a Normal prompt. Each prompt has a **Purple Lap** gem chosen for rarity × fun that is still gettable, plus a fact computed from the data.
 
 **Daily schedule** (`src/lib/daily/schedule.ts`): deterministic. Seeds are `cyrb128` hashes feeding `sfc32`; `Math.random()` is never used for content. Each ~57-day epoch shuffles the buckets once and deals 7 prompts a day with 7 distinct categories and no repeats. It changes at 00:00 UTC, and the archive uses the same function with past dates.
 
@@ -84,7 +85,8 @@ normalise (accents, punctuation, filler words) → exact name/alias → initial 
 ## Decisions made without asking (change any of them)
 
 - **Timer**: 25 s per daily prompt (as Krillion does). Time in the picker doesn't count, and a reload doesn't reset the clock.
-- **Unrecognised text** (not a real name at all) doesn't use up your attempt: fix the spelling and retry while the clock runs. A real but wrong answer is a DNF.
+- **Keep guessing**: any wrong answer (a real name that doesn't fit, or a name we don't know) shows "That's incorrect" and you keep trying until the 25 seconds run out. Your first correct answer scores, and wrong guesses are counted but cost nothing. Running out of time scores 0.
+- **Nine tiers**: Grandstand, Fan Zone, Midfield, Points Finish, Podium, Front Row, Pole Position, Parc Fermé, Backmarker Legend (+ the Purple Lap).
 - **Red Flag** rule on: reusing an answer you already scored today asks you for a different one.
 - **Purple Lap** = 250 + 50 bonus = 300 km/h.
 - **Single-player is client-side** for now (works offline, no account needed). Server-checked answers for ranked leaderboards arrive with accounts in stage 4.

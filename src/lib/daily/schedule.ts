@@ -10,7 +10,7 @@
  *  - Order within the day: easy first, the rest shuffled with seed hash("gridlion-daily-" + date).
  */
 import { rngFromString, seededShuffle } from '../rng/seed';
-import type { DailyPoolItem, Difficulty } from './types';
+import type { DailyPoolItem, Difficulty, Mode } from './types';
 
 /**
  * GP #1 = 1 November 2026 (UTC). Changing this shifts every day's puzzle and GP number,
@@ -52,14 +52,14 @@ export function epochLength(pool: DailyPoolItem[]): number {
 const epochCache = new Map<string, DailyPoolItem[][]>();
 
 /** All days of one epoch, dealt greedily so each day has 7 distinct categories. */
-export function epochSchedule(pool: DailyPoolItem[], epoch: number): DailyPoolItem[][] {
-  const cacheKey = `${pool.length}:${pool[0]?.key}:${epoch}`;
+export function epochSchedule(pool: DailyPoolItem[], epoch: number, mode: Mode = 'normal'): DailyPoolItem[][] {
+  const cacheKey = `${mode}:${pool.length}:${pool[0]?.key}:${epoch}`;
   const hit = epochCache.get(cacheKey);
   if (hit) return hit;
   const b = buckets(pool);
   const len = epochLength(pool);
   const queues: Record<Difficulty, DailyPoolItem[]> = {} as Record<Difficulty, DailyPoolItem[]>;
-  for (const d of Object.keys(b) as Difficulty[]) queues[d] = seededShuffle(b[d], rngFromString(`gridlion-epoch-${epoch}-${d}`));
+  for (const d of Object.keys(b) as Difficulty[]) queues[d] = seededShuffle(b[d], rngFromString(mode === 'normal' ? `gridlion-epoch-${epoch}-${d}` : `gridlion-${mode}-epoch-${epoch}-${d}`));
   const days: DailyPoolItem[][] = [];
   // Deal the scarcest buckets first so they get first choice of categories.
   const dealOrder = [...DAY_SHAPE].sort((a, b) => queues[a].length / NEED[a] - queues[b].length / NEED[b]);
@@ -107,21 +107,22 @@ function dealDay(queues: Record<Difficulty, DailyPoolItem[]>, order: Difficulty[
 }
 
 export interface DailyPuzzle {
+  mode: Mode;
   dayIndex: number;
   date: string;
   gp: number;
   prompts: DailyPoolItem[];
 }
 
-export function dailyPuzzle(pool: DailyPoolItem[], dayIndex: number): DailyPuzzle {
+export function dailyPuzzle(pool: DailyPoolItem[], dayIndex: number, mode: Mode = 'normal'): DailyPuzzle {
   const len = epochLength(pool);
   const di = Math.max(0, dayIndex);
   const epoch = Math.floor(di / len);
-  const day = epochSchedule(pool, epoch)[di % len];
+  const day = epochSchedule(pool, epoch, mode)[di % len];
   const date = dateKeyFor(di);
   const [first, ...rest] = day;
-  const ordered = [first, ...seededShuffle(rest, rngFromString(`gridlion-daily-${date}`))];
-  return { dayIndex: di, date, gp: gpNumber(di), prompts: ordered };
+  const ordered = [first, ...seededShuffle(rest, rngFromString(mode === 'normal' ? `gridlion-daily-${date}` : `gridlion-${mode}-daily-${date}`))];
+  return { mode, dayIndex: di, date, gp: gpNumber(di), prompts: ordered };
 }
 
-export const todaysPuzzle = (pool: DailyPoolItem[], nowMs = Date.now()) => dailyPuzzle(pool, dayIndexAt(nowMs));
+export const todaysPuzzle = (pool: DailyPoolItem[], nowMs = Date.now(), mode: Mode = 'normal') => dailyPuzzle(pool, dayIndexAt(nowMs), mode);

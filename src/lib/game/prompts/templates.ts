@@ -2,7 +2,7 @@
  * Prompt TEMPLATES × SLOTS. Every template computes its valid answers from the database —
  * answers are never hand-written. Used by the Daily pool builder and the Unlimited generator.
  */
-import type { AnyEntity, Constructor, Driver, EntityKind, GrandPrix } from '../../data/types';
+import type { AnyEntity, Car, Constructor, Driver, EntityKind, GrandPrix } from '../../data/types';
 import { F1DB, isStart } from '../../data/db';
 import { basicNormalize } from '../../matcher/normalize';
 
@@ -782,6 +782,53 @@ add({
   pool: (p, db) => gpCtorWins(db).get(String(p.gp)) ?? new Set(),
   slots: (db) => viable(db, T.find((t) => t.id === 'c-gp-win')!, db.grandsPrix.map((g) => ({ gp: g.id }))),
   explain: (e, p, db) => `Real team, but ${e.name} never won the ${gpName(db, p.gp)}.`,
+});
+
+// ================================================================== CARS
+const asCar = (e: AnyEntity) => e as Car;
+const carYears = (c: Car) => (c.years.length === 1 ? `${c.years[0]}` : `${c.years[0]}–${c.years[c.years.length - 1]}`);
+const carsWhere = (db: F1DB, fn: (c: Car) => boolean) => ids(db.cars.filter(fn));
+add({
+  id: 'car-team', kind: 'car', category: 'cars', level: 1, wildcard: true,
+  text: (p, db) => `Name an F1 car built by ${db.ctorName(String(p.team))}`,
+  pool: (p, db) => carsWhere(db, (c) => c.constructorId === p.team),
+  slots: (db) => viable(db, T.find((t) => t.id === 'car-team')!, db.constructors.map((c) => ({ team: c.id }))),
+  explain: (e, _p, db) => `Real car, but the ${e.name} is a ${db.ctorName(asCar(e).constructorId)}.`,
+});
+add({
+  id: 'car-decade', kind: 'car', category: 'cars', level: 1, wildcard: true,
+  text: (p) => `Name an F1 car that raced in the ${decadeLabel(p.decade)}`,
+  pool: (p, db) => carsWhere(db, (c) => c.years.some((y) => inDecade(y, Number(p.decade)))),
+  slots: (db) => viable(db, T.find((t) => t.id === 'car-decade')!, DECADES.map((d) => ({ decade: d }))),
+  explain: (e) => `Real car, but it raced ${carYears(asCar(e))}.`,
+});
+add({
+  id: 'car-driver', kind: 'car', category: 'cars', level: 2, wildcard: true,
+  text: (p, db) => `Name an F1 car that ${fromName(p, db)} raced`,
+  pool: (p, db) => carsWhere(db, (c) => c.drivers.includes(String(p.driver))),
+  slots: (db) => viable(db, T.find((t) => t.id === 'car-driver')!, famousDrivers(db, 55).map((d) => ({ driver: d.id }))),
+  explain: (e, p, db) => `Real car, but ${fromName(p, db)} never raced the ${e.name}.`,
+});
+add({
+  id: 'car-title', kind: 'car', category: 'cars', level: 2, wildcard: true,
+  text: () => "Name a car a team raced in a season it won the Constructors' title",
+  pool: (_, db) => carsWhere(db, (c) => c.years.some((y) => db.ctor(c.constructorId)?.titles.includes(y))),
+  slots: () => [{}],
+  explain: (e, _p, db) => `Real car, but ${db.ctorName(asCar(e).constructorId)} didn't win the Constructors' title in ${carYears(asCar(e))}.`,
+});
+add({
+  id: 'car-year', kind: 'car', category: 'cars', level: 2, wildcard: true,
+  text: (p) => `Name an F1 car on the ${p.year} grid`,
+  pool: (p, db) => carsWhere(db, (c) => c.years.includes(Number(p.year))),
+  slots: (db) => viable(db, T.find((t) => t.id === 'car-year')!, range(1950, db.meta.currentSeason).map((y) => ({ year: y }))),
+  explain: (e, p) => `Real car, but it wasn't raced in ${p.year} (${carYears(asCar(e))}).`,
+});
+add({
+  id: 'car-team-decade', kind: 'car', category: 'cars', level: 2, wildcard: true,
+  text: (p, db) => `Name a ${db.ctorName(String(p.team))} F1 car from the ${decadeLabel(p.decade)}`,
+  pool: (p, db) => carsWhere(db, (c) => c.constructorId === p.team && c.years.some((y) => inDecade(y, Number(p.decade)))),
+  slots: (db) => viable(db, T.find((t) => t.id === 'car-team-decade')!, db.constructors.filter((c) => c.familiarity >= 45).flatMap((c) => DECADES.map((d) => ({ team: c.id, decade: d })))),
+  explain: (e, p, db) => (asCar(e).constructorId !== p.team ? `Real car, but it's a ${db.ctorName(asCar(e).constructorId)}.` : `Right team, but it raced ${carYears(asCar(e))}.`),
 });
 
 export const TEMPLATES: readonly Template[] = T;

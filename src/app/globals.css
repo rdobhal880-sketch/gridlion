@@ -32,6 +32,8 @@
 
 * { box-sizing: border-box; min-width: 0; }
 html, body { height: 100%; }
+/* Nothing may widen the page on phones (a wider layout viewport breaks taps). */
+html { overflow-x: clip; }
 body {
   margin: 0;
   background-color: rgb(var(--bg));

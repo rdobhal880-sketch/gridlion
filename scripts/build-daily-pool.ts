@@ -1,6 +1,11 @@
 /**
- * Builds the curated DAILY pool (data/generated/daily-pool.json): 400+ prompts, each with a
- * Purple Lap gem and a data-derived fun fact, sorted into difficulty buckets.
+ * Builds the two curated DAILY pools:
+ *   data/generated/daily-pool-normal.json  — for the average fan: famous subjects, plenty of
+ *                                            obvious answers, gems that most fans could get
+ *   data/generated/daily-pool-niche.json   — for the anoraks: deep cuts, stacked constraints,
+ *                                            single-race trivia, obscure-but-gettable gems
+ * Each prompt has a Purple Lap gem with a data-derived fun fact, sorted into difficulty buckets.
+ * Niche never reuses a Normal prompt.
  *
  * Hand overrides: data/manual/daily-overrides.json can force a gem/fact, or exclude a prompt.
  *
@@ -13,7 +18,7 @@ import { TEMPLATES, promptKey, resolvePrompt, type PromptSpec } from '../src/lib
 import { rankGems, scorePool } from '../src/lib/game/scoring';
 import { gemFact } from '../src/lib/game/facts';
 import { rngFromString, seededShuffle } from '../src/lib/rng/seed';
-import type { DailyPoolItem, Difficulty } from '../src/lib/daily/types';
+import type { DailyPoolItem, Difficulty, Mode } from '../src/lib/daily/types';
 
 const ROOT = resolve(__dirname, '..');
 const db = loadDatabaseNode();
@@ -22,20 +27,43 @@ const overrides: { exclude?: string[]; gems?: Record<string, { gem: string; fact
   existsSync(overridesPath) ? JSON.parse(readFileSync(overridesPath, 'utf8')) : {};
 const excluded = new Set(overrides.exclude ?? []);
 
-/** Targets per bucket (ratio 1 easy : 2 medium : 2 hard : 1 very hard : 1 wildcard). */
-const TARGET: Record<Difficulty, number> = { easy: 64, medium: 128, hard: 128, veryhard: 64, wildcard: 64 };
-/** Max prompts from one template so the pool stays varied. */
-const PER_TEMPLATE_CAP = 22;
-/**
- * Max prompts per category across the whole pool. The schedule needs 7 different categories a day,
- * so no category may be needed more than about once a day.
- */
-const PER_CATEGORY_CAP = 60;
-const catUse = new Map<string, number>();
-/** Max times one entity can be the gem across the whole pool. */
-const GEM_REUSE_CAP = 2;
 /** Familiarity at which an answer counts as an obvious "way in". */
 const OBVIOUS_FAMILIARITY = 55;
+/** Targets per bucket (ratio 1 easy : 2 medium : 2 hard : 1 very hard : 1 wildcard). */
+const TARGET: Record<Difficulty, number> = { easy: 64, medium: 128, hard: 128, veryhard: 64, wildcard: 64 };
+
+interface ModeConfig {
+  /** Template levels allowed. */
+  levels: number[];
+  /** Skip these categories entirely. */
+  skipCategories: string[];
+  minPool: number;
+  maxPool: number;
+  /** Minimum number of obvious answers (familiarity ≥ 55) for driver prompts. */
+  minObvious: number;
+  /** Minimum mean familiarity of the prompt's subject (team, driver, circuit…), 0–1. */
+  minAppeal: number;
+  /** Gem must be at least this familiar (gettable). */
+  gemMinFamiliarity: number;
+  /** Obvious-answer thresholds for easy / medium / hard (else very hard). */
+  thresholds: [number, number, number];
+  perTemplateCap: number;
+  perCategoryCap: number;
+  /** Earliest season a year/decade-specific prompt may be about. */
+  minEra: number;
+}
+
+const MODES: Record<Mode, ModeConfig> = {
+  normal: {
+    levels: [1, 2, 3], skipCategories: ['race', 'oddities', 'names'], minPool: 10, maxPool: 500, minObvious: 2,
+    minAppeal: 0.45, gemMinFamiliarity: 36, thresholds: [14, 8, 4], perTemplateCap: 20, perCategoryCap: 60, minEra: 1970,
+  },
+  niche: {
+    // Obscure ANSWERS to questions a fan can still read: the subject must be recognisable.
+    levels: [1, 2, 3], skipCategories: [], minPool: 8, maxPool: 600, minObvious: 0,
+    minAppeal: 0.38, gemMinFamiliarity: 18, thresholds: [8, 4, 2], perTemplateCap: 22, perCategoryCap: 60, minEra: 1950,
+  },
+};
 
 /** How recognisable a prompt's subject is (Ferrari > Onyx): mean familiarity of entity params. */
 function appeal(p: Record<string, string | number>): number {
@@ -49,68 +77,85 @@ function appeal(p: Record<string, string | number>): number {
   return fams.length ? fams.reduce((a, b) => a + b, 0) / fams.length / 100 : 0.7;
 }
 
-function difficultyOf(obvious: number): Exclude<Difficulty, 'wildcard'> {
-  if (obvious >= 12) return 'easy';
-  if (obvious >= 6) return 'medium';
-  if (obvious >= 3) return 'hard';
-  return 'veryhard';
+/** Year/decade a prompt is about (or null). Race params are race ids → their year. */
+function eraOf(p: Record<string, string | number>): number | null {
+  if (p.year !== undefined) return Number(p.year);
+  if (p.decade !== undefined) return Number(p.decade);
+  if (p.race !== undefined) return db.races.find((r) => r.id === Number(p.race))?.year ?? null;
+  return null;
 }
 
-const candidates: (DailyPoolItem & { _rank: number; _gems: string[] })[] = [];
-const gemUse = new Map<string, number>();
-const rng = rngFromString('gridlion-daily-pool-v1');
+function buildPool(mode: Mode, avoid: Set<string>): DailyPoolItem[] {
+  const cfg = MODES[mode];
+  const rng = rngFromString(`gridlion-daily-pool-v2-${mode}`);
+  const difficultyOf = (obvious: number): Exclude<Difficulty, 'wildcard'> =>
+    obvious >= cfg.thresholds[0] ? 'easy' : obvious >= cfg.thresholds[1] ? 'medium' : obvious >= cfg.thresholds[2] ? 'hard' : 'veryhard';
 
-for (const t of TEMPLATES) {
-  if (t.category === 'race') continue; // single-race trivia is Unlimited-only
-  for (const p of t.slots(db)) {
-    const spec: PromptSpec = { t: t.id, p };
-    const key = promptKey(spec);
-    if (excluded.has(key)) continue;
-    const rp = resolvePrompt(spec, db);
-    const n = rp.pool.size;
-    if (n < 10 || n > 450) continue; // daily sweet spot: enough answers, not overwhelming
-    const ents = [...rp.pool].map((id) => db.get(rp.kind, id)!);
-    const ps = scorePool(ents);
-    const ov = overrides.gems?.[key];
-    const gems = ov ? [{ id: ov.gem, score: 1 }] : rankGems(ents, ps).slice(0, 6);
-    if (!gems.length) continue;
-    const obvious = ents.filter((e) => e.familiarity >= OBVIOUS_FAMILIARITY).length;
-    if (obvious === 0 && !t.wildcard) continue; // no "way in" for casual players: unfair for a daily
-    const difficulty: Difficulty = t.wildcard || t.kind !== 'driver' ? 'wildcard' : difficultyOf(obvious);
-    candidates.push({
-      key, spec, text: rp.text, kind: rp.kind, category: t.category, difficulty, poolSize: n, obvious,
-      gem: { id: gems[0].id, name: '', fact: ov?.fact ?? '' },
-      _gems: gems.map((g) => g.id),
-      _rank: 0.6 * appeal(p) + 0.4 * Math.min(1, gems[0].score) + rng() * 0.15,
-    });
+  const candidates: (DailyPoolItem & { _rank: number; _gems: string[] })[] = [];
+  for (const t of TEMPLATES) {
+    if (!cfg.levels.includes(t.level) || cfg.skipCategories.includes(t.category)) continue;
+    for (const p of t.slots(db)) {
+      const spec: PromptSpec = { t: t.id, p };
+      const key = promptKey(spec);
+      if (excluded.has(key) || avoid.has(key)) continue;
+      const era = eraOf(p);
+      if (era !== null && era < cfg.minEra) continue;
+      const ap = appeal(p);
+      if (ap < cfg.minAppeal) continue;
+      const rp = resolvePrompt(spec, db);
+      const n = rp.pool.size;
+      if (n < cfg.minPool || n > cfg.maxPool) continue;
+      const ents = [...rp.pool].map((id) => db.get(rp.kind, id)!);
+      const ps = scorePool(ents);
+      const ov = overrides.gems?.[key];
+      const gems = ov ? [{ id: ov.gem, score: 1 }] : rankGems(ents, ps, cfg.gemMinFamiliarity).slice(0, 6);
+      if (!gems.length) continue;
+      const obvious = ents.filter((e) => e.familiarity >= OBVIOUS_FAMILIARITY).length;
+      const wildcard = !!t.wildcard || t.kind !== 'driver';
+      if (!wildcard && obvious < Math.max(1, cfg.minObvious)) continue; // always leave a way in
+      const difficulty: Difficulty = wildcard ? 'wildcard' : difficultyOf(obvious);
+      // Normal favours famous subjects and modern eras; Niche favours older eras and rarer gems.
+      const eraBonus = era === null ? 0.5 : mode === 'normal' ? Math.min(1, (era - 1970) / 50) : Math.min(1, (2026 - era) / 60);
+      const subject = mode === 'normal' ? 0.7 * ap + 0.3 * eraBonus : 0.5 * ap + 0.5 * eraBonus;
+      candidates.push({
+        mode, key, spec, text: rp.text, kind: rp.kind, category: t.category, difficulty, poolSize: n, obvious,
+        gem: { id: gems[0].id, name: '', fact: '' }, _gems: gems.map((g) => g.id),
+        _rank: 0.6 * subject + 0.4 * Math.min(1, gems[0].score) + rng() * 0.15,
+      });
+    }
   }
-}
 
-const out: DailyPoolItem[] = [];
-const report: Record<string, string> = {};
-for (const bucket of ['wildcard', 'veryhard', 'easy', 'hard', 'medium'] as Difficulty[]) {
-  const inBucket = seededShuffle(candidates.filter((c) => c.difficulty === bucket), rng).sort((a, b) => b._rank - a._rank);
-  const perTemplate = new Map<string, number>();
-  const chosen: DailyPoolItem[] = [];
-  for (const c of inBucket) {
-    if (chosen.length >= TARGET[bucket]) break;
-    const k = perTemplate.get(c.spec.t) ?? 0;
-    if (k >= PER_TEMPLATE_CAP) continue;
-    if ((catUse.get(c.category) ?? 0) >= PER_CATEGORY_CAP) continue;
-    const gemId = c._gems.find((g) => (gemUse.get(`${c.kind}:${g}`) ?? 0) < GEM_REUSE_CAP);
-    if (!gemId) continue;
-    gemUse.set(`${c.kind}:${gemId}`, (gemUse.get(`${c.kind}:${gemId}`) ?? 0) + 1);
-    perTemplate.set(c.spec.t, k + 1);
-    catUse.set(c.category, (catUse.get(c.category) ?? 0) + 1);
-    const rp = resolvePrompt(c.spec, db);
-    const gemEnt = db.get(c.kind, gemId)!;
-    const fact = overrides.gems?.[c.key]?.fact ?? gemFact(gemEnt, rp, db);
-    const { _rank, _gems, ...item } = c;
-    chosen.push({ ...item, gem: { id: gemId, name: gemEnt.name, fact } });
+  const out: DailyPoolItem[] = [];
+  const report: Record<string, string> = {};
+  const gemUse = new Map<string, number>();
+  const catUse = new Map<string, number>();
+  for (const bucket of ['wildcard', 'veryhard', 'easy', 'hard', 'medium'] as Difficulty[]) {
+    const inBucket = seededShuffle(candidates.filter((c) => c.difficulty === bucket), rng).sort((a, b) => b._rank - a._rank);
+    const perTemplate = new Map<string, number>();
+    const chosen: DailyPoolItem[] = [];
+    for (const c of inBucket) {
+      if (chosen.length >= TARGET[bucket]) break;
+      const k = perTemplate.get(c.spec.t) ?? 0;
+      if (k >= cfg.perTemplateCap) continue;
+      if ((catUse.get(c.category) ?? 0) >= cfg.perCategoryCap) continue;
+      const gemId = c._gems.find((g) => (gemUse.get(`${c.kind}:${g}`) ?? 0) < 2);
+      if (!gemId) continue;
+      gemUse.set(`${c.kind}:${gemId}`, (gemUse.get(`${c.kind}:${gemId}`) ?? 0) + 1);
+      perTemplate.set(c.spec.t, k + 1);
+      catUse.set(c.category, (catUse.get(c.category) ?? 0) + 1);
+      const rp = resolvePrompt(c.spec, db);
+      const gemEnt = db.get(c.kind, gemId)!;
+      const fact = overrides.gems?.[c.key]?.fact ?? gemFact(gemEnt, rp, db);
+      const { _rank, _gems, ...item } = c;
+      chosen.push({ ...item, gem: { id: gemId, name: gemEnt.name, fact } });
+    }
+    report[bucket] = `${chosen.length}/${TARGET[bucket]} (from ${inBucket.length} candidates, ${perTemplate.size} templates)`;
+    out.push(...chosen);
   }
-  report[bucket] = `${chosen.length}/${TARGET[bucket]} (from ${inBucket.length} candidates, ${perTemplate.size} templates)`;
-  out.push(...chosen);
+  writeFileSync(join(ROOT, `data/generated/daily-pool-${mode}.json`), JSON.stringify(out));
+  console.log(`Daily pool (${mode}): ${out.length} prompts`, report);
+  return out;
 }
 
-writeFileSync(join(ROOT, 'data/generated/daily-pool.json'), JSON.stringify(out));
-console.log(`Daily pool: ${out.length} prompts`, report);
+const normal = buildPool('normal', new Set());
+buildPool('niche', new Set(normal.map((p) => p.key)));

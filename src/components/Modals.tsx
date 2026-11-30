@@ -38,22 +38,22 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
 const STEPS: { title: string; body: ReactNode; art: ReactNode }[] = [
   {
     title: 'Lights out',
-    body: 'Every day at 00:00 UTC there are 7 new prompts, the same for everyone. Each one gets 25 seconds and ONE answer.',
+    body: 'Every day at 00:00 UTC there are two Grands Prix: Normal (for every fan) and Niche (for the anoraks). Each has 7 prompts, the same for everyone, with 25 seconds per prompt.',
     art: <div className="flex justify-center gap-2">{[0, 1, 2, 3, 4].map((i) => <span key={i} className="h-8 w-8 rounded-full bg-[#ff1e2d]" style={{ animation: `blink 1.2s ${i * 0.15}s infinite` }} />)}</div>,
   },
   {
     title: 'Go rare, go fast',
-    body: 'Any valid answer counts, and spelling mistakes are fixed for you. But the rarer your answer, the more km/h it adds. Lewis Hamilton for "raced for Ferrari"? Grandstand. Nicola Larini? Pole Position.',
+    body: 'Type as many guesses as you like: a wrong one just says "That\'s incorrect" and you keep going until the clock runs out. Spelling mistakes are fixed for you. Your first correct answer counts, and the rarer it is, the more km/h it adds. Hamilton for "raced for Ferrari"? Grandstand. Nicola Larini? Pole Position.',
     art: <div className="w-48"><CarSvg color="#ff1e2d" number={16} /></div>,
   },
   {
-    title: 'Seven tiers',
+    title: 'Nine tiers',
     body: <span className="flex flex-wrap gap-1.5">{TIERS.map((t) => <TierBadge key={t.id} tier={t.id} small />)}</span>,
     art: <div className="num text-4xl font-extrabold">+5 → +230</div>,
   },
   {
     title: 'Find the Purple Lap',
-    body: `Each prompt hides one gem: rare, fun and gettable. Find it for ${PURPLE_LAP.speed[0] + 50} km/h. Wrong answers are a DNF, re-using an answer is a Red Flag. Share your grid, not your answers.`,
+    body: `Each prompt hides one gem: rare, fun and gettable. Find it for ${PURPLE_LAP.speed[0] + 50} km/h. Re-using an answer you already scored today is a Red Flag. Share your grid, not your answers.`,
     art: <TierBadge tier="purple" />,
   },
 ];
@@ -127,8 +127,9 @@ export function Faq() {
     ['How is rarity worked out?', 'Every driver, team, circuit and engine has a 0–100 familiarity score blended from career numbers (starts, wins, titles), how recently they raced, and a hand-tuned name-recognition rating. For each prompt the valid answers are ranked, so rarity is always relative: Alonso is Grandstand for "Spanish driver" but a different story for a narrower prompt. Once there are enough players, real answer counts take over.'],
     ['What is the Purple Lap?', 'One answer per prompt chosen for being rare AND fun AND gettable: never simply the most obscure name in the database. It is worth 300 km/h and comes with a fact.'],
     ['What counts as valid?', 'Only World Championship races (1950 onwards, including the Indy 500 rounds of 1950–60). "Raced for" means started a race for that team.'],
-    ['I typed a real driver and got a DNF', 'Real answers that don\'t fit the prompt are a DNF, with the reason. The game never quietly "corrects" a wrong answer into a right one. If several people share a name, it asks you which one you meant (the clock stops while you choose).'],
-    ['What if it doesn\'t recognise my answer?', 'Unrecognised text doesn\'t cost you the prompt: fix the spelling and try again while the clock runs.'],
+    ['What happens when I\'m wrong?', 'You see "That\'s incorrect" and keep guessing until the 25 seconds run out. Only your first correct answer scores. The game never quietly "corrects" a wrong answer into a right one, and if several people share a name it asks which one you meant (the clock stops while you choose).'],
+    ['Normal or Niche?', 'Normal is for every fan: famous teams, modern eras, lots of ways in. Niche is for the anoraks: older seasons, stacked questions, single races. They have different prompts and separate streaks.'],
+    ['Can I answer with cars?', 'Some prompts ask for cars, like "Name an F1 car built by Ferrari". Type the model name (F2004, MP4/4, RB19, Lotus 72). Lettered versions such as 72B/72D count as the same car.'],
     ['Where does the data come from?', 'f1db (github.com/f1db/f1db), licensed CC BY 4.0, refreshed weekly after race weekends.'],
     ['Is this official?', 'No. GRIDLION is an unofficial fan game, not affiliated with Formula 1, the FIA or any team. No official logos or photos are used.'],
   ];

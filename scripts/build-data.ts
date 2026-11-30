@@ -13,7 +13,7 @@ import { join, resolve } from 'node:path';
 import { execSync } from 'node:child_process';
 import { parse } from 'yaml';
 import type {
-  Circuit, Constructor, Country, Driver, Engine, GrandPrix, Meta, Race, ResultRow,
+  Car, Circuit, Constructor, Country, Driver, Engine, GrandPrix, Meta, Race, ResultRow,
 } from '../src/lib/data/types';
 import { POS } from '../src/lib/data/types';
 import { famComponents, finalizeFamiliarity, type FamInputs } from './lib/familiarity';
@@ -216,6 +216,67 @@ let constructors: Constructor[] = ctorSrc.map((c) => {
   };
 }).filter((c) => c.starts > 0);
 
+
+// ---------------------------------------------------------------- cars (chassis → models)
+// Each season's entry list says which chassis an entrant used. Lettered variants (Lotus 72B/C/D/E,
+// Williams FW07B/C…) are merged into one model so "Lotus 72" is a single answer.
+// Read as plain strings: YAML would otherwise turn a model name like "011" into the number 11.
+const chassisSrc = new Map<string, any>(ls(join(F1DB, 'chassis')).filter((f) => f.endsWith('.yml'))
+  .map((f) => parse(readFileSync(join(F1DB, 'chassis', f), 'utf8'), { schema: 'failsafe' }) as any).map((c: any) => [c.id, c]));
+const startedFor = new Set(drivers.flatMap((d) => d.teams.map(([yr, c]) => `${d.id}|${yr}|${c}`)));
+const chYears = new Map<string, Set<number>>();
+const chDrivers = new Map<string, Set<string>>();
+for (const year of seasons) {
+  const ents = yIf(join(F1DB, 'seasons', String(year), 'entrants.yml')) as any[] | null;
+  if (!ents) continue;
+  for (const e of ents) {
+    const chIds: string[] = e.chassisId ? [e.chassisId] : (e.chassis ?? []).map((c: any) => c.chassisId);
+    const ds: string[] = (e.drivers ?? []).filter((d: any) => !d.testDriver && d.driverId)
+      .map((d: any) => d.driverId).filter((id: string) => startedFor.has(`${id}|${year}|${e.constructorId}`));
+    if (!ds.length) continue;
+    for (const cid of chIds) {
+      if (!chassisSrc.has(cid)) continue;
+      (chYears.get(cid) ?? chYears.set(cid, new Set()).get(cid)!).add(year);
+      const dset = chDrivers.get(cid) ?? chDrivers.set(cid, new Set()).get(cid)!;
+      ds.forEach((d) => dset.add(d));
+    }
+  }
+}
+const baseName = (n: string) => n.replace(/^(.*\d)[A-Z]$/, '$1');
+const slug = (s: string) => basicNormalizeForId(s);
+function basicNormalizeForId(s: string) { return s.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+const ctorNameOf = (id: string) => ctorSrc.find((c) => c.id === id)?.name ?? id;
+const families = new Map<string, string[]>();
+for (const cid of chYears.keys()) {
+  const c = chassisSrc.get(cid);
+  const key = `${c.constructorId}|${baseName(String(c.name))}`;
+  (families.get(key) ?? families.set(key, []).get(key)!).push(cid);
+}
+let cars: Car[] = [];
+for (const [key, members] of families) {
+  const [ctorId, base] = key.split('|');
+  const merged = members.length > 1 || members.some((m) => String(chassisSrc.get(m).name) !== base);
+  const first = chassisSrc.get(members[0]);
+  const ctorName = ctorNameOf(ctorId);
+  const id = merged ? `${ctorId}-${slug(base)}` : first.id;
+  const name = merged ? `${ctorName} ${base}` : (first.fullName ?? `${ctorName} ${first.name}`);
+  const years = [...new Set(members.flatMap((m) => [...chYears.get(m)!]))].sort((a, b) => a - b);
+  const ds = [...new Set(members.flatMap((m) => [...chDrivers.get(m)!]))];
+  const aliases: string[] = [];
+  for (const m of members) {
+    const c = chassisSrc.get(m);
+    const n = String(c.name);
+    if (c.fullName) aliases.push(c.fullName);
+    aliases.push(`${ctorName} ${n}`);
+    if (!/^\d+$/.test(n) && n.length >= 2) aliases.push(n);
+    const noF1 = n.replace(/^(F1|MGP)\s+/i, '');
+    if (noF1 !== n) { aliases.push(noF1, `${ctorName} ${noF1}`); }
+  }
+  if (!/^\d+$/.test(base) && base.length >= 2) aliases.push(base);
+  cars.push({ id, kind: 'car', name, aliases, familiarity: 0, constructorId: ctorId, years, drivers: ds, variants: members });
+}
+cars = cars.sort((a, b) => a.id.localeCompare(b.id));
+
 // ---------------------------------------------------------------- circuits, engines, GPs
 const circuitYears = new Map<string, Set<number>>();
 const circuitRaces = new Map<string, number>();
@@ -265,9 +326,18 @@ finalizeFamiliarity(constructors as any, { hasFameList: true });
 finalizeFamiliarity(circuits as any, { hasFameList: true });
 finalizeFamiliarity(engines as any, { hasFameList: true });
 finalizeFamiliarity(grandsPrix as any, { hasFameList: false });
+// Cars after constructors, so a famous team lifts its unrated cars.
+const ctorFamFinal = new Map(constructors.map((c) => [c.id, c.familiarity]));
+for (const c of cars) {
+  const rated = fame.car?.[c.id];
+  // Unrated cars: a modest default, lifted by how famous the team is.
+  const fameVal = rated ?? Math.min(60, 8 + 0.3 * (ctorFamFinal.get(c.constructorId) ?? 30) + 1.5 * c.years.length);
+  Object.assign(c, { _fc: famComponents({ kind: 'car', currentSeason, lastYear: c.years[c.years.length - 1], starts: c.years.length * 8 + c.drivers.length, fame: fameVal, cult: cultSet('car').has(c.id) }) });
+}
+finalizeFamiliarity(cars as any, { hasFameList: true });
 
 // ---------------------------------------------------------------- aliases
-buildAutoAliases({ drivers, constructors, circuits, engines, grandsPrix }, manualAliases);
+buildAutoAliases({ drivers, constructors, circuits, engines, grandsPrix, cars }, manualAliases);
 
 // ---------------------------------------------------------------- re-index race rows to filtered arrays
 const dRemap = new Map(drivers.map((d, i) => [dIdx.get(d.id)!, i]));
@@ -299,7 +369,7 @@ const meta: Meta = {
   latestCompletedSeason,
   currentSeason,
   lastRaceWithResults,
-  counts: { drivers: drivers.length, constructors: constructors.length, circuits: circuits.length, engines: engines.length, grandsPrix: grandsPrix.length, races: races.length },
+  counts: { drivers: drivers.length, constructors: constructors.length, circuits: circuits.length, engines: engines.length, grandsPrix: grandsPrix.length, cars: cars.length, races: races.length },
   pageviews: !!pageviews,
 };
 
@@ -312,5 +382,6 @@ write('constructors.json', constructors);
 write('circuits.json', circuits);
 write('engines.json', engines);
 write('grands-prix.json', grandsPrix);
+write('cars.json', cars);
 write('races.json', races);
 console.log('Built GRIDLION data:', meta.counts, `| last race: ${lastRaceWithResults.year} R${lastRaceWithResults.round} ${lastRaceWithResults.gp} | f1db@${sourceCommit}`);

@@ -1,7 +1,7 @@
 /**
  * Matcher: 150+ tricky inputs. Two layers are tested:
  *  - `resolve`   : which real entity/entities an input means (no prompt involved)
- *  - `play`      : full evaluation against a prompt (constraint filtering, pickers, DNFs)
+ *  - `play`      : full evaluation against a prompt (constraint filtering, pickers, "incorrect")
  */
 import { describe, expect, it } from 'vitest';
 import { buildMatcherIndex, resolve } from '../src/lib/matcher';
@@ -134,56 +134,56 @@ describe('ambiguous names: auto-pick if only one fits, otherwise "Which one?"', 
 });
 
 // ---------------------------------------------------------------- renamed teams & lineage
-const TEAMS: [string, Record<string, string>, string, string | 'dnf' | 'pick'][] = [
+const TEAMS: [string, Record<string, string>, string, string | 'incorrect' | 'pick'][] = [
   ['c-defunct', {}, 'Toro Rosso', 'toro-rosso'], ['c-defunct', {}, 'toro roso', 'toro-rosso'], ['c-defunct', {}, 'STR', 'toro-rosso'],
-  ['c-defunct', {}, 'Racing Bulls', 'dnf'], ['c-defunct', {}, 'Force India', 'force-india'], ['c-defunct', {}, 'Sahara Force India', 'force-india'],
+  ['c-defunct', {}, 'Racing Bulls', 'incorrect'], ['c-defunct', {}, 'Force India', 'force-india'], ['c-defunct', {}, 'Sahara Force India', 'force-india'],
   ['c-defunct', {}, 'Racing Point', 'racing-point'], ['c-defunct', {}, 'Jordan', 'jordan'], ['c-defunct', {}, 'Minardi', 'minardi'],
   ['c-defunct', {}, 'Benetton', 'benetton'], ['c-defunct', {}, 'Brawn GP', 'brawn'], ['c-defunct', {}, 'BAR', 'bar'],
   ['c-defunct', {}, 'B.A.R', 'bar'], ['c-defunct', {}, 'British American Racing', 'bar'], ['c-defunct', {}, 'Lotus', 'pick'],
-  ['c-defunct', {}, 'Aston Martin', 'dnf'], ['c-defunct', {}, 'Alpine', 'dnf'], ['c-defunct', {}, 'Alfa Romeo', 'alfa-romeo'],
+  ['c-defunct', {}, 'Aston Martin', 'incorrect'], ['c-defunct', {}, 'Alpine', 'incorrect'], ['c-defunct', {}, 'Alfa Romeo', 'alfa-romeo'],
   ['c-defunct', {}, 'Stake', 'kick-sauber'], ['c-defunct', {}, 'AlphaTauri', 'alphatauri'], ['c-defunct', {}, 'Alpha Tauri', 'alphatauri'],
-  ['c-defunct', {}, 'Ferrari', 'dnf'], ['c-defunct', {}, 'HRT', 'hrt'], ['c-defunct', {}, 'Hispania', 'hrt'],
+  ['c-defunct', {}, 'Ferrari', 'incorrect'], ['c-defunct', {}, 'HRT', 'hrt'], ['c-defunct', {}, 'Hispania', 'hrt'],
   ['c-champion', {}, 'Brawn', 'brawn'], ['c-champion', {}, 'Red Bull', 'red-bull'], ['c-champion', {}, 'RBR', 'red-bull'],
-  ['c-champion', {}, 'merc', 'mercedes'], ['c-champion', {}, 'Silver Arrows', 'mercedes'], ['c-champion', {}, 'Toro Rosso', 'dnf'],
+  ['c-champion', {}, 'merc', 'mercedes'], ['c-champion', {}, 'Silver Arrows', 'mercedes'], ['c-champion', {}, 'Toro Rosso', 'incorrect'],
   ['c-champion', {}, 'Scuderia Ferrari', 'ferrari'], ['c-champion', {}, 'ferarri', 'ferrari'], ['c-champion', {}, 'mclaren', 'mclaren'],
   ['c-winner', {}, 'Toro Rosso', 'toro-rosso'], ['c-winner', {}, 'AlphaTauri', 'alphatauri'], ['c-winner', {}, 'Racing Point', 'racing-point'],
-  ['c-winner', {}, 'Force India', 'dnf'], ['c-winner', {}, 'Stewart', 'stewart'], ['c-winner', {}, 'Shadow', 'shadow'],
+  ['c-winner', {}, 'Force India', 'incorrect'], ['c-winner', {}, 'Stewart', 'stewart'], ['c-winner', {}, 'Shadow', 'shadow'],
 ];
 describe('team renames, lineage and aliases', () => {
   it.each(TEAMS)('%s: "%s" → %s', (t, p, input, expected) => {
     const o = play(t, p, input);
-    if (expected === 'dnf' || expected === 'pick') expect(o.status).toBe(expected);
+    if (expected === 'incorrect' || expected === 'pick') expect(o.status).toBe(expected);
     else expect(okId(o)).toBe(expected);
   });
 });
 
 // ---------------------------------------------------------------- circuits
-const CIRCUITS: [string, Record<string, string | number>, string, string | 'dnf'][] = [
+const CIRCUITS: [string, Record<string, string | number>, string, string | 'incorrect'][] = [
   ['ci-year', { year: 2025 }, 'spa', 'spa-francorchamps'], ['ci-year', { year: 2025 }, 'cota', 'austin'],
   ['ci-year', { year: 2025 }, 'Circuit of the Americas', 'austin'], ['ci-year', { year: 2025 }, 'interlagos', 'interlagos'],
-  ['ci-year', { year: 2025 }, 'Jose Carlos Pace', 'interlagos'], ['ci-year', { year: 2025 }, 'the ring', 'dnf'],
+  ['ci-year', { year: 2025 }, 'Jose Carlos Pace', 'interlagos'], ['ci-year', { year: 2025 }, 'the ring', 'incorrect'],
   ['ci-year', { year: 2025 }, 'monza', 'monza'], ['ci-year', { year: 2025 }, 'silverston', 'silverstone'],
   ['ci-year', { year: 2025 }, 'suzuka', 'suzuka'], ['ci-year', { year: 2025 }, 'imola', 'imola'],
   ['ci-year', { year: 2025 }, 'albert park', 'melbourne'], ['ci-year', { year: 2025 }, 'yas marina', 'yas-marina'],
   ['ci-year', { year: 2025 }, 'losail', 'lusail'], ['ci-year', { year: 2025 }, 'red bull ring', 'spielberg'],
   ['ci-year', { year: 2025 }, 'Montréal', 'montreal'], ['ci-year', { year: 2025 }, 'Circuit Gilles Villeneuve', 'montreal'],
   ['ci-year', { year: 2025 }, 'monacco', 'monaco'], ['ci-year', { year: 2025 }, 'zandvort', 'zandvoort'],
-  ['ci-year', { year: 2025 }, 'sakhir', 'bahrain'], ['ci-year', { year: 2025 }, 'hockenheim', 'dnf'],
+  ['ci-year', { year: 2025 }, 'sakhir', 'bahrain'], ['ci-year', { year: 2025 }, 'hockenheim', 'incorrect'],
   ['ci-defunct', {}, 'the ring', 'nurburgring'], ['ci-defunct', {}, 'Nürburgring', 'nurburgring'],
   ['ci-defunct', {}, 'nurburgring', 'nurburgring'], ['ci-defunct', {}, 'hockenheim', 'hockenheimring'],
   ['ci-defunct', {}, 'magny cours', 'magny-cours'], ['ci-defunct', {}, 'brands hatch', 'brands-hatch'],
-  ['ci-defunct', {}, 'monza', 'dnf'], ['ci-defunct', {}, 'caesars palace', 'caesars-palace'],
+  ['ci-defunct', {}, 'monza', 'incorrect'], ['ci-defunct', {}, 'caesars palace', 'caesars-palace'],
 ];
 describe('circuits and their aliases', () => {
   it.each(CIRCUITS)('%s %j: "%s" → %s', (t, p, input, expected) => {
     const o = play(t, p, input);
-    if (expected === 'dnf') expect(o.status).toBe('dnf');
+    if (expected === 'incorrect') expect(o.status).toBe('incorrect');
     else expect(okId(o)).toBe(expected);
   });
 });
 
-// ---------------------------------------------------------------- valid but wrong → DNF, never a false correction
-describe('valid-but-wrong answers give DNF with a reason', () => {
+// ---------------------------------------------------------------- valid but wrong → "incorrect", never a false correction
+describe('valid-but-wrong answers are "incorrect" (with a reason kept for logs), never corrected', () => {
   it.each([
     ['d-team', { team: 'ferrari' }, 'Jos Verstappen', /never raced for Ferrari/],
     ['d-team', { team: 'ferrari' }, 'jos verstapen', /never raced for Ferrari/],
@@ -197,17 +197,17 @@ describe('valid-but-wrong answers give DNF with a reason', () => {
     ['c-defunct', {}, 'Ferrari', /still on the grid/],
   ] as [string, Record<string, string>, string, RegExp][])('%s %j: "%s"', (t, p, input, re) => {
     const o = play(t, p, input);
-    expect(o.status).toBe('dnf');
-    if (o.status === 'dnf') expect(o.reason).toMatch(re);
+    expect(o.status).toBe('incorrect');
+    if (o.status === 'incorrect') expect(o.reason).toMatch(re);
   });
 
   it('never corrects a real-but-wrong driver into a valid one', () => {
     // Jos is a real driver; Max IS valid for Red Bull: a typo of Jos must stay Jos.
     const o = play('d-team', { team: 'red-bull' }, 'jos verstapen');
-    expect(o.status).toBe('dnf');
+    expect(o.status).toBe('incorrect');
   });
 
-  it('asks instead of DNF-ing when a sound-alike alternative fits', () => {
+  it('asks instead of marking it wrong when a sound-alike alternative fits', () => {
     // "lekler" sounds like Leclerc (Ferrari) and Michel Leclère (Tyrrell/Wolf). For Tyrrell, ask.
     const o = play('d-team', { team: 'tyrrell' }, 'lekler');
     expect(o.status).toBe('pick');

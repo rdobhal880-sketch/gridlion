@@ -3,7 +3,7 @@
  * Produced by `scripts/build-data.ts` from the open-source f1db dataset (CC BY 4.0).
  */
 
-export type EntityKind = 'driver' | 'constructor' | 'circuit' | 'engine' | 'grandprix';
+export type EntityKind = 'driver' | 'constructor' | 'circuit' | 'engine' | 'grandprix' | 'car';
 
 export interface Country {
   id: string;
@@ -96,6 +96,20 @@ export interface GrandPrix extends BaseEntity {
   years: number[];
 }
 
+/**
+ * An F1 car MODEL. Lettered variants (Lotus 72B/C/D/E, Williams FW07B…) are merged into one model,
+ * so "Lotus 72" is a single answer. Built from each season's entry list.
+ */
+export interface Car extends BaseEntity {
+  kind: 'car';
+  constructorId: string;
+  years: number[];
+  /** Drivers who started a race for this constructor in a season this car was entered. */
+  drivers: string[];
+  /** f1db chassis ids merged into this model. */
+  variants: string[];
+}
+
 /** Result status codes stored in compact race rows. */
 export const POS = {
   DNF: -1,
@@ -148,7 +162,8 @@ export interface Database {
   circuits: Circuit[];
   engines: Engine[];
   grandsPrix: GrandPrix[];
+  cars: Car[];
   races: Race[];
 }
 
-export type AnyEntity = Driver | Constructor | Circuit | Engine | GrandPrix;
+export type AnyEntity = Driver | Constructor | Circuit | Engine | GrandPrix | Car;

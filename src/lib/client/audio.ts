@@ -77,8 +77,8 @@ export const sfx = {
   flag: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.09, 0.25, 'triangle', 0.18)); },
   tier(id: TierId) {
     const base: Record<TierId, number[]> = {
-      grandstand: [330], midfield: [392, 440], points: [440, 554], podium: [523, 659, 784],
-      pole: [587, 740, 880], parcferme: [392, 494, 587, 784], backmarker: [262, 311, 392, 523], purple: [523, 659, 784, 1047, 1319],
+      grandstand: [330], fanzone: [349, 392], midfield: [392, 440], points: [440, 554], podium: [523, 659, 784],
+      frontrow: [554, 698, 830], pole: [587, 740, 880], parcferme: [392, 494, 587, 784], backmarker: [262, 311, 392, 523], purple: [523, 659, 784, 1047, 1319],
     };
     base[id].forEach((f, i) => tone(f, i * 0.07, 0.3, id === 'backmarker' ? 'sawtooth' : 'triangle', 0.16));
     if (id === 'purple') noise(0.05, 0.6, 0.1, 8000, 2000);
