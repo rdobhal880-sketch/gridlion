@@ -11,7 +11,7 @@
 @tailwind components;
 @tailwind utilities;
 
-:root, :root.dark {
+:root {
   color-scheme: dark;
   --bg: 20 18 51;          /* dusk indigo #141233 */
   --panel: 30 27 70;       /* pit-wall glass #1e1b46 */
@@ -20,16 +20,6 @@
   --line: 66 61 120;       /* #423d78 */
   --kerb: 255 45 61;       /* #ff2d3d */
   --glass: 22 19 54;
-}
-:root.light {
-  color-scheme: light;
-  --bg: 214 230 245;
-  --panel: 255 255 255;
-  --ink: 20 18 51;
-  --mute: 76 74 110;
-  --line: 190 196 220;
-  --kerb: 220 20 40;
-  --glass: 255 255 255;
 }
 
 * { box-sizing: border-box; min-width: 0; }

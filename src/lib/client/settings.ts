@@ -38,14 +38,15 @@ export const useSettings = create<SettingsStore>((set, get) => ({
     set({ [k]: v } as Partial<SettingsStore>);
     const { hydrated: _h, hydrate: _hy, set: _s, ...rest } = get();
     writeJSON(KEY, rest);
-    if (k === 'theme') applyTheme(v as Settings['theme']);
+    if (k === 'theme') applyTheme('dark');
   },
 }));
 
-function applyTheme(t: Settings['theme']) {
+/** One interface theme: the dark broadcast graphics over the circuit (time of day comes from the track). */
+function applyTheme(_t: Settings['theme']) {
   try {
-    document.documentElement.classList.toggle('dark', t === 'dark');
-    document.documentElement.classList.toggle('light', t === 'light');
+    document.documentElement.classList.add('dark');
+    document.documentElement.classList.remove('light');
   } catch { /* SSR */ }
 }
 

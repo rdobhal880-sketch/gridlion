@@ -92,10 +92,13 @@ export function HowToPlay({ open, onClose }: { open: boolean; onClose: () => voi
 
 function Toggle({ label, value, onChange, hint }: { label: string; value: boolean; onChange: (v: boolean) => void; hint?: string }) {
   return (
-    <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-3 py-1">
+    <div className="flex min-h-[52px] items-center justify-between gap-3 py-1.5">
       <span><span className="font-semibold">{label}</span>{hint && <span className="block text-sm text-mute">{hint}</span>}</span>
-      <input type="checkbox" className="h-6 w-11 cursor-pointer accent-[#f5f3ff]" checked={value} onChange={(e) => onChange(e.target.checked)} />
-    </label>
+      <button type="button" role="switch" aria-checked={value} aria-label={label} onClick={() => onChange(!value)}
+        className={`relative h-7 w-12 flex-none rounded-full transition-colors ${value ? 'bg-[#22c55e]' : 'bg-white/15'}`}>
+        <span className={`absolute left-0 top-0.5 h-6 w-6 rounded-full bg-white shadow transition-transform ${value ? 'translate-x-[22px]' : 'translate-x-0.5'}`} />
+      </button>
+    </div>
   );
 }
 
@@ -126,15 +129,21 @@ export function SettingsPanel({ open, onClose, onGarage, onTrack }: { open: bool
         <Toggle label="Sound" value={s.sound} onChange={(v) => s.set('sound', v)} />
         <label className="flex min-h-[48px] items-center justify-between gap-3">
           <span className="font-semibold">Volume</span>
-          <input type="range" min={0} max={1} step={0.05} value={s.volume} onChange={(e) => s.set('volume', Number(e.target.value))} className="w-40 accent-[#f5f3ff]" aria-label="Volume" />
+          <input type="range" min={0} max={1} step={0.05} value={s.volume} onChange={(e) => s.set('volume', Number(e.target.value))} className="w-40 cursor-pointer accent-[#22c55e] disabled:opacity-40" aria-label="Volume" disabled={!s.sound} />
         </label>
         <Toggle label="Haptics" hint="Vibration on phones" value={s.haptics} onChange={(v) => s.set('haptics', v)} />
         <Toggle label="Name preview" hint="Shows the name we recognise as you type" value={s.preview} onChange={(v) => s.set('preview', v)} />
         <label className="flex min-h-[48px] items-center justify-between gap-3">
           <span className="font-semibold">Motion</span>
-          <select value={s.motion} onChange={(e) => s.set('motion', e.target.value as typeof s.motion)} className="h-10 rounded-lg border border-white/15 bg-[#0d0b26] px-2 text-base">
-            <option value="system">Match my device</option><option value="reduced">Reduced (no scrolling scene)</option><option value="full">Full</option>
-          </select>
+          <span className="relative">
+            <select value={s.motion} onChange={(e) => s.set('motion', e.target.value as typeof s.motion)}
+              className="h-10 cursor-pointer appearance-none rounded-full border border-white/15 bg-white/10 pl-4 pr-9 text-base font-semibold text-white outline-none transition hover:bg-white/15 focus-visible:border-white/60">
+              <option className="bg-[#1e1b46] text-white" value="system">Match my device</option>
+              <option className="bg-[#1e1b46] text-white" value="reduced">Reduced (still scene)</option>
+              <option className="bg-[#1e1b46] text-white" value="full">Full</option>
+            </select>
+            <svg aria-hidden="true" viewBox="0 0 12 8" className="pointer-events-none absolute right-3.5 top-1/2 h-2 w-3 -translate-y-1/2"><path d="M1 1l5 5 5-5" stroke="#f5f3ff" strokeWidth="1.8" fill="none" strokeLinecap="round" /></svg>
+          </span>
         </label>
       </div>
     </Modal>

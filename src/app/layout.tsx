@@ -28,14 +28,6 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="dark" suppressHydrationWarning>
-      <head>
-        {/* Apply the saved theme before paint (no flash). */}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: "try{var s=JSON.parse(localStorage.getItem('gridlion:settings')||'{}');if(s.theme==='light'){document.documentElement.classList.remove('dark');document.documentElement.classList.add('light')}}catch(e){}",
-          }}
-        />
-      </head>
       <body className="min-h-full">{children}</body>
     </html>
   );
