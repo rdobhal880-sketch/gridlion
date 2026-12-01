@@ -3,121 +3,101 @@ import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { dayIndexAt, gpNumber, dateKeyFor } from '@/lib/daily/schedule';
 import type { Mode } from '@/lib/daily/types';
-import { loadProgress, computeStats, type DayProgress } from '@/lib/client/progress';
-import { fmtSpeed, emojiFor } from '@/lib/client/share';
-import CarSvg from './CarSvg';
+import { computeStats, fmtKm, loadProgress, loadResult, type DayProgress } from '@/lib/client/progress';
+import { STALLED, secondsFor, stageOf } from '@/lib/game/tiers.config';
+import { useGarage } from '@/lib/client/garage';
+import { scene } from '@/lib/client/scene';
+import { liveryFor } from '@/lib/teams';
+import { useReducedMotion } from '@/lib/client/settings';
 import Countdown from './Countdown';
 
-const SOON = [
-  ['Unlimited', 'Endless prompts, never repeats, 3 strikes'],
-  ['Engine Blow Party', 'Pass the overheating engine, 2–16 players'],
-  ['Qualifying', 'Head-to-head, same 7 prompts, live timing tower'],
-  ['Themed Packs', '1990s Chaos, Ferrari Only, Backmarkers'],
-  ['Friends League', 'Weekly table with F1 points'],
-  ['My Garage', 'Profile, tier chart, season table'],
+const SOON = ['Unlimited mode', 'Head-to-head qualifying', 'Friends leagues', 'Themed packs'];
+
+const MODE_CARDS: { mode: Mode; hash: string; title: string; desc: string; color: string }[] = [
+  { mode: 'normal', hash: 'daily', title: 'Normal', desc: 'For every F1 fan. Famous teams, modern eras, plenty of ways in.', color: '#f5f3ff' },
+  { mode: 'niche', hash: 'niche', title: 'Niche', desc: 'For the anoraks. Old seasons, stacked questions, single races.', color: '#a855f7' },
 ];
 
-const MODE_CARDS: { mode: Mode; hash: string; title: string; who: string; desc: string; color: string; car: string }[] = [
-  { mode: 'normal', hash: 'daily', title: 'Normal', who: 'For every F1 fan', desc: 'Famous teams, modern eras, plenty of ways in.', color: '#ff1e2d', car: '#ff1e2d' },
-  { mode: 'niche', hash: 'niche', title: 'Niche', who: 'For the anoraks', desc: 'Old seasons, stacked questions, single races, deep cuts.', color: '#a020f0', car: '#a020f0' },
-];
-
-function ModeCard({ card, go, index }: { card: (typeof MODE_CARDS)[number]; go: (h: string) => void; index: number }) {
+function ModeCard({ card, go, index, reduced }: { card: (typeof MODE_CARDS)[number]; go: (h: string) => void; index: number; reduced: boolean }) {
   const [p, setP] = useState<DayProgress | null>(null);
   const [streak, setStreak] = useState(0);
   useEffect(() => {
     const di = dayIndexAt(Date.now());
-    setP(loadProgress(card.mode, dateKeyFor(di), gpNumber(di), false));
+    const date = dateKeyFor(di);
+    const res = loadResult(card.mode, date, false);
+    setP(res?.finished ? res : loadProgress(card.mode, date, gpNumber(di), false));
     setStreak(computeStats(di, card.mode).currentStreak);
   }, [card.mode]);
-  const status = !p ? '' : p.finished ? `Finished · ${fmtSpeed(p.total)} km/h` : p.answers.length ? `In progress · ${p.answers.length}/7` : 'Not started';
+  const action = p?.finished ? 'See results' : p?.answers.length ? 'Continue' : 'Race';
   return (
     <motion.button
-      initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + index * 0.12, type: 'spring', stiffness: 200, damping: 20 }}
-      whileHover={{ y: -4, rotate: index ? 0.4 : -0.4 }} whileTap={{ scale: 0.98 }}
+      initial={reduced ? { opacity: 0 } : { opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + index * 0.1, type: 'spring', stiffness: 220, damping: 24 }}
       onClick={() => go(card.hash)}
-      className="panel group relative flex w-full flex-col gap-3 overflow-hidden p-5 text-left"
-      style={{ borderColor: `${card.color}88` }}
+      className="glass group relative flex w-full flex-col gap-3 overflow-hidden p-5 text-left transition-colors hover:bg-white/[0.04] sm:p-6"
     >
-      <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1.5" style={{ background: card.color }} />
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="label text-sm" style={{ color: card.color }}>DAILY GRAND PRIX · {card.who.toUpperCase()}</p>
-          <p className="text-4xl font-black italic">{card.title}</p>
-        </div>
-        <motion.div className="w-24 flex-none" aria-hidden="true" animate={{ x: [0, 6, 0] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut', delay: index * 0.4 }}>
-          <CarSvg color={card.car} number={index + 1} />
-        </motion.div>
+      <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1.5" style={{ background: card.color }} />
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-4xl font-black italic leading-none">{card.title}</h2>
+        <span className="cond text-sm text-mute">{secondsFor(card.mode)} s a question</span>
       </div>
       <p className="text-mute">{card.desc}</p>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-1">
         <span className="text-sm">
-          {status}{streak ? ` · 🔥 ${streak}-day streak` : ''}
-          {p?.finished && <span className="ml-2 tracking-wider">{p.answers.map((a) => emojiFor(a.tier)).join('')}</span>}
+          {!p ? ' ' : p.finished ? (
+            <span className="flex items-center gap-2">
+              <span className="inline-flex gap-0.5">{p.answers.map((a, i) => <span key={i} className="h-2.5 w-2.5 rounded-sm" style={{ background: (a.status === 'ok' ? stageOf(a.tier)?.color : null) ?? STALLED.color }} />)}</span>
+              <span className="cond text-base font-bold">{p.points} pts · {fmtKm(p.meters)}</span>
+            </span>
+          ) : p.answers.length ? `${p.answers.length} of 7 answered` : 'Not started today'}
+          {streak > 0 && <span className="text-mute"> · {streak}-day streak</span>}
         </span>
-        <span className="btn text-xl text-white" style={{ background: card.color }}>{p?.finished ? 'RESULTS' : p?.answers.length ? 'CONTINUE' : 'RACE'}</span>
+        <span className="btn !min-h-[44px] text-lg transition-transform group-hover:translate-x-0.5" style={{ background: card.color, color: card.mode === 'normal' ? '#141233' : '#fff' }}>{action}</span>
       </div>
     </motion.button>
   );
 }
 
-export default function Menu({ go, onHowTo }: { go: (hash: string) => void; onHowTo: () => void }) {
+export default function Menu({ go, onHowTo, onGarage }: { go: (hash: string) => void; onHowTo: () => void; onGarage: () => void }) {
+  const reduced = useReducedMotion();
+  const garage = useGarage((s) => s.garage);
   const [gp, setGp] = useState<number | null>(null);
-  useEffect(() => { setGp(gpNumber(dayIndexAt(Date.now()))); }, []);
+  useEffect(() => { setGp(gpNumber(dayIndexAt(Date.now()))); scene.cruise(); }, []);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-8 px-4 pb-16">
-      <section className="grid items-center gap-6 pt-4 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-        <div className="space-y-4">
-          <motion.h1 initial={{ opacity: 0, x: -30, skewX: -12 }} animate={{ opacity: 1, x: 0, skewX: 0 }} transition={{ type: 'spring', stiffness: 160, damping: 16 }}
-            className="text-[clamp(3rem,10vw,6rem)] font-black italic leading-[0.9] tracking-tight">
-            GRID<span className="text-[#ff1e2d]">LION</span>
+    <div className="relative z-10 mx-auto max-w-6xl px-4 pb-[36vh]">
+      <div className="grid gap-6 pt-4 sm:pt-8 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:items-start lg:gap-10">
+        <section>
+          <motion.h1 initial={reduced ? { opacity: 0 } : { opacity: 0, x: -40, skewX: -10 }} animate={{ opacity: 1, x: 0, skewX: 0 }} transition={{ type: 'spring', stiffness: 160, damping: 18 }}
+            className="text-[clamp(3.4rem,11vw,7.5rem)] font-black italic leading-[0.85] tracking-[-0.03em]">
+            GRIDLION
           </motion.h1>
-          <p className="max-w-md text-lg text-mute">Seven F1 prompts a day. Name a valid answer: the rarer it is, the faster you go. Hamilton barely moves the needle. Nicola Larini? Now you&apos;re flying.</p>
-          <p className="text-sm text-mute">GP #{gp ?? '…'} · <Countdown prefix="new prompts in" /></p>
-        </div>
-        <div className="relative h-40 overflow-hidden rounded-2xl bg-gradient-to-br from-[#16191e] to-[#0b0d10] ring-1 ring-line sm:h-48" aria-hidden="true">
-          <div className="absolute inset-x-0 bottom-10 h-px bg-white/10" />
-          {[0, 1, 2, 3, 4, 5].map((k) => (
-            <motion.div key={k} className="absolute h-px w-24 bg-white/25" style={{ top: `${15 + k * 13}%` }}
-              initial={{ x: 700 }} animate={{ x: -200 }} transition={{ duration: 0.9 + (k % 3) * 0.3, repeat: Infinity, ease: 'linear', delay: k * 0.17 }} />
-          ))}
-          <motion.div className="absolute bottom-6 left-0 w-64" initial={{ x: -280 }} animate={{ x: [60, 70, 60] }} transition={{ x: { duration: 2.2, repeat: Infinity, ease: 'easeInOut' } }}>
-            <CarSvg color="#ff1e2d" number={1} />
-          </motion.div>
-          <motion.div className="absolute bottom-3 left-0 w-44 opacity-80" initial={{ x: -200 }} animate={{ x: [230, 250, 230] }} transition={{ x: { duration: 2.6, repeat: Infinity, ease: 'easeInOut', delay: 0.3 } }}>
-            <CarSvg color="#a020f0" number={2} />
-          </motion.div>
-        </div>
-      </section>
+          <motion.div aria-hidden="true" className="kerb mt-3 h-2.5 w-[min(100%,30rem)] origin-left rounded-sm" initial={reduced ? false : { scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: 0.25, duration: 0.6, ease: [0.2, 0.8, 0.2, 1] }} />
+          <p className="mt-5 max-w-md text-xl leading-snug">Seven F1 questions a day. The rarer your answer, the further your car goes.</p>
+          <p className="cond mt-2 text-lg text-mute">Grand Prix {gp ?? '…'} · <Countdown prefix="new questions in" /></p>
+          {garage && (
+            <button onClick={onGarage} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#0d0b26]/50 py-1.5 pl-2 pr-4 text-sm ring-1 ring-white/10 transition hover:bg-[#0d0b26]/70" aria-label={`Your garage: ${garage.driverName}, ${garage.teamName}. Change`}>
+              <span className="h-5 w-1.5 rounded-sm" style={{ background: liveryFor(garage.teamId).primary }} />
+              <span className="cond text-base font-bold">{garage.number ?? ''} {garage.driverLast}</span>
+              <span className="text-mute">{garage.teamName}</span>
+              <span className="text-mute underline decoration-white/30 underline-offset-2">Change</span>
+            </button>
+          )}
+          <nav className="mt-5 flex flex-wrap gap-2" aria-label="More">
+            <button onClick={() => go('archive')} className="btn btn-ghost !min-h-[42px] !text-lg">Archive</button>
+            <button onClick={onHowTo} className="btn btn-ghost !min-h-[42px] !text-lg">How to play</button>
+            <a href="#faq" onClick={(e) => { e.preventDefault(); go('faq'); }} className="btn btn-ghost !min-h-[42px] !text-lg">Questions and answers</a>
+          </nav>
+        </section>
 
-      <section className="grid gap-4 md:grid-cols-2" aria-label="Today's Grands Prix">
-        {MODE_CARDS.map((c, i) => <ModeCard key={c.mode} card={c} go={go} index={i} />)}
-      </section>
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <button onClick={() => go('archive')} className="panel p-4 text-left transition hover:-translate-y-0.5">
-          <p className="label text-lg">📼 ARCHIVE</p><p className="text-sm text-mute">Replay any past Grand Prix, both modes</p>
-        </button>
-        <button onClick={onHowTo} className="panel p-4 text-left transition hover:-translate-y-0.5">
-          <p className="label text-lg">❔ HOW TO PLAY</p><p className="text-sm text-mute">Tiers, Purple Laps, Red Flags</p>
-        </button>
-        <a href="#faq" onClick={(e) => { e.preventDefault(); go('faq'); }} className="panel p-4 text-left transition hover:-translate-y-0.5">
-          <p className="label text-lg">📋 FAQ</p><p className="text-sm text-mute">How rarity is worked out</p>
-        </a>
+        <section className="grid gap-3" aria-label="Today's Grands Prix">
+          {MODE_CARDS.map((c, i) => <ModeCard key={c.mode} card={c} go={go} index={i} reduced={reduced} />)}
+        </section>
       </div>
 
-      <section aria-label="Coming soon">
-        <h2 className="label mb-3 text-lg text-mute">IN THE PIT LANE · COMING SOON</h2>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {SOON.map(([name, desc]) => (
-            <div key={name} className="flex items-center justify-between gap-3 rounded-xl border border-dashed border-line p-3 opacity-70">
-              <div><p className="font-bold">{name}</p><p className="text-sm text-mute">{desc}</p></div>
-              <span className="label flex-none rounded bg-ink/10 px-2 text-xs">SOON</span>
-            </div>
-          ))}
-        </div>
-      </section>
+      <footer className="mt-6 max-w-2xl text-sm text-mute">
+        <p>Coming later: {SOON.join(', ')}.</p>
+        <p className="mt-1">Unofficial fan game, not affiliated with Formula 1, the FIA or any team. Data: <a className="underline" href="https://github.com/f1db/f1db">f1db</a> (CC BY 4.0).</p>
+      </footer>
     </div>
   );
 }

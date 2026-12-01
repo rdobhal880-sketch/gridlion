@@ -8,6 +8,10 @@
  *    new epoch reshuffles with a new seed.
  *  - Each day: 1 easy, 2 medium, 2 hard, 1 very hard, 1 wildcard; no two from the same category.
  *  - Order within the day: easy first, the rest shuffled with seed hash("gridlion-daily-" + date).
+ *
+ * POOL VERSIONS: the archive must never change. Days before V2_START_DAY are always dealt from the
+ * frozen v1 pools with the original seeds; from V2_START_DAY on, the v2 pools (easier Normal,
+ * harder Niche) are used with their own seeds. tests/fixtures/archive-v1.json pins the old days.
  */
 import { rngFromString, seededShuffle } from '../rng/seed';
 import type { DailyPoolItem, Difficulty, Mode } from './types';
@@ -18,6 +22,11 @@ import type { DailyPoolItem, Difficulty, Mode } from './types';
  */
 export const LAUNCH_DATE_UTC = Date.UTC(2026, 10, 1);
 export const DAY_MS = 86_400_000;
+
+export type PoolVersion = 1 | 2;
+/** First day dealt from the v2 pools: GP #31, 1 December 2026. Earlier days keep their v1 puzzle forever. */
+export const V2_START_DAY = 30;
+export const poolVersionFor = (dayIndex: number): PoolVersion => (dayIndex < V2_START_DAY ? 1 : 2);
 
 export const DAY_SHAPE: Difficulty[] = ['easy', 'medium', 'medium', 'hard', 'hard', 'veryhard', 'wildcard'];
 const NEED: Record<Difficulty, number> = { easy: 1, medium: 2, hard: 2, veryhard: 1, wildcard: 1 };
@@ -43,23 +52,25 @@ function buckets(pool: DailyPoolItem[]): Record<Difficulty, DailyPoolItem[]> {
  * (reshuffled) next epoch.
  */
 export const EPOCH_SLACK = 0.9;
-export function epochLength(pool: DailyPoolItem[]): number {
+/** v2 keeps a little more slack: its Normal pool is smaller and more category-concentrated. */
+export const EPOCH_SLACK_V2 = 0.8;
+export function epochLength(pool: DailyPoolItem[], version: PoolVersion = 1): number {
   const b = buckets(pool);
   const max = Math.min(...(Object.keys(NEED) as Difficulty[]).map((d) => Math.floor(b[d].length / NEED[d])));
-  return Math.max(1, Math.floor(max * EPOCH_SLACK));
+  return Math.max(1, Math.floor(max * (version === 2 ? EPOCH_SLACK_V2 : EPOCH_SLACK)));
 }
 
 const epochCache = new Map<string, DailyPoolItem[][]>();
 
 /** All days of one epoch, dealt greedily so each day has 7 distinct categories. */
-export function epochSchedule(pool: DailyPoolItem[], epoch: number, mode: Mode = 'normal'): DailyPoolItem[][] {
-  const cacheKey = `${mode}:${pool.length}:${pool[0]?.key}:${epoch}`;
+export function epochSchedule(pool: DailyPoolItem[], epoch: number, mode: Mode = 'normal', version: PoolVersion = 1): DailyPoolItem[][] {
+  const cacheKey = `v${version}:${mode}:${pool.length}:${pool[0]?.key}:${epoch}`;
   const hit = epochCache.get(cacheKey);
   if (hit) return hit;
   const b = buckets(pool);
-  const len = epochLength(pool);
+  const len = epochLength(pool, version);
   const queues: Record<Difficulty, DailyPoolItem[]> = {} as Record<Difficulty, DailyPoolItem[]>;
-  for (const d of Object.keys(b) as Difficulty[]) queues[d] = seededShuffle(b[d], rngFromString(mode === 'normal' ? `gridlion-epoch-${epoch}-${d}` : `gridlion-${mode}-epoch-${epoch}-${d}`));
+  for (const d of Object.keys(b) as Difficulty[]) queues[d] = seededShuffle(b[d], rngFromString(version === 2 ? `gridlion-v2-${mode}-epoch-${epoch}-${d}` : mode === 'normal' ? `gridlion-epoch-${epoch}-${d}` : `gridlion-${mode}-epoch-${epoch}-${d}`));
   const days: DailyPoolItem[][] = [];
   // Deal the scarcest buckets first so they get first choice of categories.
   const dealOrder = [...DAY_SHAPE].sort((a, b) => queues[a].length / NEED[a] - queues[b].length / NEED[b]);
@@ -108,21 +119,33 @@ function dealDay(queues: Record<Difficulty, DailyPoolItem[]>, order: Difficulty[
 
 export interface DailyPuzzle {
   mode: Mode;
+  version: PoolVersion;
   dayIndex: number;
   date: string;
   gp: number;
   prompts: DailyPoolItem[];
 }
 
-export function dailyPuzzle(pool: DailyPoolItem[], dayIndex: number, mode: Mode = 'normal'): DailyPuzzle {
-  const len = epochLength(pool);
+export function dailyPuzzle(pool: DailyPoolItem[], dayIndex: number, mode: Mode = 'normal', version: PoolVersion = 1): DailyPuzzle {
+  const len = epochLength(pool, version);
   const di = Math.max(0, dayIndex);
-  const epoch = Math.floor(di / len);
-  const day = epochSchedule(pool, epoch, mode)[di % len];
+  // v2 counts its epochs from its own first day, so its first epoch starts fresh.
+  const offset = version === 2 ? Math.max(0, di - V2_START_DAY) : di;
+  const epoch = Math.floor(offset / len);
+  const day = epochSchedule(pool, epoch, mode, version)[offset % len];
   const date = dateKeyFor(di);
   const [first, ...rest] = day;
-  const ordered = [first, ...seededShuffle(rest, rngFromString(mode === 'normal' ? `gridlion-daily-${date}` : `gridlion-${mode}-daily-${date}`))];
-  return { mode, dayIndex: di, date, gp: gpNumber(di), prompts: ordered };
+  const seed = version === 2 ? `gridlion-v2-${mode}-daily-${date}` : mode === 'normal' ? `gridlion-daily-${date}` : `gridlion-${mode}-daily-${date}`;
+  const ordered = [first, ...seededShuffle(rest, rngFromString(seed))];
+  return { mode, version, dayIndex: di, date, gp: gpNumber(di), prompts: ordered };
+}
+
+export type VersionedPools = Record<PoolVersion, Record<Mode, DailyPoolItem[]>>;
+
+/** The puzzle for any day, from the right pool version (archive days stay on v1 forever). */
+export function puzzleForDay(pools: VersionedPools, dayIndex: number, mode: Mode): DailyPuzzle {
+  const v = poolVersionFor(dayIndex);
+  return dailyPuzzle(pools[v][mode], dayIndex, mode, v);
 }
 
 export const todaysPuzzle = (pool: DailyPoolItem[], nowMs = Date.now(), mode: Mode = 'normal') => dailyPuzzle(pool, dayIndexAt(nowMs), mode);

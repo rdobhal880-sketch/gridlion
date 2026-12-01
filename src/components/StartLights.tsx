@@ -22,10 +22,10 @@ export default function StartLights({ onDone, reduced }: { onDone: () => void; r
   }, [onDone, reduced]);
 
   return (
-    <div className="flex flex-col items-center gap-6 py-10" role="status" aria-live="polite">
-      <div className="flex gap-2 rounded-2xl bg-black/80 p-3 shadow-2xl ring-1 ring-white/10 sm:gap-3 sm:p-4">
+    <div className="glass flex flex-col items-center gap-5 px-4 py-8" role="status" aria-live="polite">
+      <div className="flex gap-2 rounded-2xl bg-[#0b0a18]/90 p-3 shadow-2xl ring-1 ring-white/10 sm:gap-3 sm:p-4">
         {Array.from({ length: 5 }, (_, i) => (
-          <div key={i} className="flex flex-col gap-2 rounded-xl bg-[#15171b] p-2">
+          <div key={i} className="flex flex-col gap-2 rounded-xl bg-[#17152e] p-2">
             {[0, 1].map((row) => (
               <motion.div
                 key={row}
@@ -38,7 +38,7 @@ export default function StartLights({ onDone, reduced }: { onDone: () => void; r
           </div>
         ))}
       </div>
-      <p className="label text-2xl tracking-widest text-mute">{out ? 'LIGHTS OUT AND AWAY WE GO' : lit < 5 ? 'GET READY' : 'HOLD…'}</p>
+      <p className="text-2xl font-black italic">{out ? 'Lights out and away we go' : lit < 5 ? 'Get ready' : 'Hold…'}</p>
     </div>
   );
 }

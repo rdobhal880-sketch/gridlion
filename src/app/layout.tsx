@@ -1,26 +1,28 @@
 import type { Metadata, Viewport } from 'next';
-// Self-hosted fonts (latin subsets only): no third-party requests, works offline.
+// Self-hosted fonts: no third-party requests.
 import '@fontsource/titillium-web/latin-400.css';
 import '@fontsource/titillium-web/latin-600.css';
 import '@fontsource/titillium-web/latin-700.css';
+import '@fontsource/titillium-web/latin-700-italic.css';
 import '@fontsource/titillium-web/latin-900.css';
+import '@fontsource/titillium-web/latin-ext-600.css';
+import '@fontsource/titillium-web/latin-ext-700.css';
 import '@fontsource/barlow-condensed/latin-500.css';
+import '@fontsource/barlow-condensed/latin-600.css';
 import '@fontsource/barlow-condensed/latin-700.css';
 import '@fontsource/barlow-condensed/latin-800.css';
-import '@fontsource/jetbrains-mono/latin-500.css';
-import '@fontsource/jetbrains-mono/latin-700.css';
-import '@fontsource/jetbrains-mono/latin-800.css';
+import '@fontsource/barlow-condensed/latin-800-italic.css';
 import './globals.css';
 
 export const metadata: Metadata = {
   title: 'GRIDLION: the F1 rarity game',
-  description: 'Seven F1 prompts a day. Name a valid answer: the rarer it is, the faster you go.',
+  description: 'Seven F1 questions a day. Name a correct answer: the rarer it is, the further your car goes.',
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#0b0d10',
+  themeColor: '#141233',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -34,7 +36,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           }}
         />
       </head>
-      <body className="carbon min-h-full">{children}</body>
+      <body className="min-h-full">{children}</body>
     </html>
   );
 }

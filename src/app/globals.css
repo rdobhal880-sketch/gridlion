@@ -1,9 +1,11 @@
 /*
- VOICE   TV timing graphics: terse, confident, numbers first.
- IDEA    The broadcast timing tower and the pit board: every answer is a lap that sets a sector colour.
- PICTURE The speedometer and the pit-board prompt card, over carbon fibre with speed lines.
- COLOUR  Carbon black, white ink, one hot red accent; tiers in sector colours (yellow/green/purple).
- TYPE    Titillium Web for headings, Barlow Condensed for labels, JetBrains Mono for every number.
+ IDEA    A twilight Grand Prix. A living circuit at dusk sits behind every screen and your car
+         (your team, your driver) is in it. The interface is the broadcast graphics laid over it.
+ COLOUR  Dusk indigo sky, floodlight white for primary actions, kerb red for the brand and for
+         mistakes. The five stage colours are the only other colours, so they always mean something.
+ TYPE    Titillium Web (heavy italic) for headlines and questions; Barlow Condensed for timing
+         data and buttons, with tabular figures.
+ MOTION  One big moment per answer: the run. Everything else stays still unless you touch it.
 */
 @tailwind base;
 @tailwind components;
@@ -11,23 +13,23 @@
 
 :root, :root.dark {
   color-scheme: dark;
-  --bg: 11 13 16;
-  --panel: 21 24 29;
-  --ink: 242 242 242;
-  --mute: 150 157 166;
-  --line: 44 49 57;
-  --carbon-a: rgba(255, 255, 255, 0.028);
-  --carbon-b: rgba(0, 0, 0, 0.35);
+  --bg: 20 18 51;          /* dusk indigo #141233 */
+  --panel: 30 27 70;       /* pit-wall glass #1e1b46 */
+  --ink: 245 243 255;      /* floodlight #f5f3ff */
+  --mute: 178 173 214;     /* #b2add6 */
+  --line: 66 61 120;       /* #423d78 */
+  --kerb: 255 45 61;       /* #ff2d3d */
+  --glass: 22 19 54;
 }
 :root.light {
   color-scheme: light;
-  --bg: 236 237 240;
+  --bg: 214 230 245;
   --panel: 255 255 255;
-  --ink: 14 16 20;
-  --mute: 86 92 101;
-  --line: 208 212 219;
-  --carbon-a: rgba(0, 0, 0, 0.035);
-  --carbon-b: rgba(255, 255, 255, 0.5);
+  --ink: 20 18 51;
+  --mute: 76 74 110;
+  --line: 190 196 220;
+  --kerb: 220 20 40;
+  --glass: 255 255 255;
 }
 
 * { box-sizing: border-box; min-width: 0; }
@@ -41,72 +43,57 @@ body {
   font-family: 'Titillium Web', system-ui, sans-serif;
   overflow-x: clip;
   -webkit-tap-highlight-color: transparent;
+  text-rendering: optimizeLegibility;
 }
 
-/* Carbon-fibre weave: two offset checker gradients. */
-.carbon {
-  background-color: rgb(var(--bg));
-  background-image:
-    linear-gradient(45deg, var(--carbon-a) 25%, transparent 25%, transparent 75%, var(--carbon-a) 75%),
-    linear-gradient(45deg, var(--carbon-a) 25%, transparent 25%, transparent 75%, var(--carbon-a) 75%),
-    radial-gradient(ellipse at 50% -10%, rgba(255, 30, 45, 0.10), transparent 60%);
-  background-size: 8px 8px, 8px 8px, 100% 100%;
-  background-position: 0 0, 4px 4px, 0 0;
+.cond { font-family: 'Barlow Condensed', 'Titillium Web', sans-serif; font-variant-numeric: tabular-nums; }
+.num { font-family: 'Barlow Condensed', 'Titillium Web', sans-serif; font-variant-numeric: tabular-nums lining-nums; font-weight: 700; }
+/* kept for older markup */
+.label { font-family: 'Barlow Condensed', 'Titillium Web', sans-serif; font-weight: 700; letter-spacing: 0.02em; }
+
+/* Broadcast glass over the circuit. */
+.glass {
+  background: rgb(var(--glass) / 0.72);
+  border: 1px solid rgb(var(--ink) / 0.12);
+  border-radius: 18px;
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: 0 24px 60px -30px rgba(5, 3, 20, 0.85), inset 0 1px 0 rgb(255 255 255 / 0.06);
 }
-
-.num { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-.label { font-family: 'Barlow Condensed', 'Titillium Web', sans-serif; font-weight: 700; letter-spacing: 0.04em; }
-
 .panel {
-  background: rgb(var(--panel) / 0.88);
-  border: 1px solid rgb(var(--line));
+  background: rgb(var(--glass) / 0.72);
+  border: 1px solid rgb(var(--ink) / 0.12);
   border-radius: 14px;
-  box-shadow: 0 10px 40px -20px rgba(0, 0, 0, 0.6);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
 }
 
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
-  min-height: 44px; padding: 0 1.1rem; border-radius: 10px;
-  font-family: 'Barlow Condensed', sans-serif; font-weight: 800; font-size: 1.15rem; letter-spacing: 0.04em;
-  transition: transform 120ms ease, opacity 120ms ease;
+  min-height: 48px; padding: 0 1.25rem; border-radius: 999px;
+  font-family: 'Barlow Condensed', sans-serif; font-weight: 800; font-size: 1.2rem; letter-spacing: 0.01em;
+  transition: transform 120ms ease, background-color 150ms ease, box-shadow 150ms ease;
   cursor: pointer; user-select: none;
 }
 .btn:active { transform: scale(0.97); }
-.btn:focus-visible, input:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #ffd400; outline-offset: 2px; }
-.btn-red { background: #ff1e2d; color: #fff; }
-.btn-ghost { background: rgb(var(--ink) / 0.06); color: rgb(var(--ink)); border: 1px solid rgb(var(--line)); }
+.btn:focus-visible, input:focus-visible, button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 3px solid #ffd60a; outline-offset: 2px; }
+/* Primary = floodlight white. */
+.btn-primary { background: rgb(var(--ink)); color: rgb(var(--bg)); box-shadow: 0 8px 30px -10px rgb(var(--ink) / 0.6); }
+.btn-primary:hover { box-shadow: 0 10px 36px -8px rgb(var(--ink) / 0.8); }
+.btn-red { background: rgb(var(--kerb)); color: #fff; }
+.btn-ghost { background: rgb(var(--ink) / 0.08); color: rgb(var(--ink)); border: 1px solid rgb(var(--ink) / 0.14); }
+.btn-ghost:hover { background: rgb(var(--ink) / 0.14); }
 .btn[disabled] { opacity: 0.45; cursor: not-allowed; }
 
-/* ---------------------------------------------------------------- keyframes (transform/opacity only) */
+/* The red-and-white kerb used as the brand device. */
+.kerb { background: repeating-linear-gradient(90deg, rgb(var(--kerb)) 0 14px, #f5f3ff 14px 28px); }
+
 @keyframes shake { 0%,100% { transform: translateX(0) } 20% { transform: translateX(-8px) } 40% { transform: translateX(7px) } 60% { transform: translateX(-5px) } 80% { transform: translateX(3px) } }
 .shake { animation: shake 420ms ease; }
+@keyframes radio { 0%,100% { transform: scaleY(0.3) } 50% { transform: scaleY(1) } }
+.radio-bar { transform-origin: bottom; animation: radio 0.6s ease-in-out infinite; }
 
-@keyframes flagwave { 0%,100% { transform: translateY(0) rotate(-6deg) } 50% { transform: translateY(-6px) rotate(6deg) } }
-@keyframes shimmer { from { transform: translateX(-120%) skewX(-20deg) } to { transform: translateX(220%) skewX(-20deg) } }
-@keyframes grain { 0% { transform: translate(0,0) } 25% { transform: translate(-3%,2%) } 50% { transform: translate(2%,-3%) } 75% { transform: translate(-2%,-1%) } 100% { transform: translate(0,0) } }
-@keyframes chequer { 0%,100% { transform: skewY(0deg) translateY(0) } 50% { transform: skewY(-4deg) translateY(-4px) } }
-@keyframes blink { 0%,100% { opacity: 1 } 50% { opacity: 0.35 } }
-@keyframes heat { 0% { opacity: 0.6 } 100% { opacity: 1 } }
+@media (prefers-reduced-motion: reduce) { .shake, .radio-bar { animation: none !important; } }
+.reduce-motion .shake, .reduce-motion .radio-bar { animation: none !important; }
 
-.shimmer::after {
-  content: ''; position: absolute; inset: 0; width: 40%;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.65), transparent);
-  animation: shimmer 1.2s ease-in-out 0.25s 2;
-  pointer-events: none;
-}
-.grain {
-  position: absolute; inset: -20%;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)' opacity='0.55'/></svg>");
-  animation: grain 0.35s steps(3) infinite;
-  mix-blend-mode: overlay; pointer-events: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .shake, .grain, .shimmer::after { animation: none !important; }
-}
-.reduce-motion .shake, .reduce-motion .grain, .reduce-motion .shimmer::after { animation: none !important; }
-
-/* Timing-tower row stripes */
-.tower-row { display: grid; grid-template-columns: 2.4rem minmax(0,1fr) auto; align-items: center; gap: 0.6rem; }
-
-input.answer::placeholder { color: rgb(var(--mute)); opacity: 0.8; }
+input.answer::placeholder { color: rgb(var(--mute)); opacity: 0.85; }

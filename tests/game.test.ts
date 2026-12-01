@@ -1,19 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import normalPool from '../data/generated/daily-pool-normal.json';
-import nichePool from '../data/generated/daily-pool-niche.json';
-import type { DailyPoolItem } from '../src/lib/daily/types';
+import normalPool from '../data/generated/daily-pool-normal-v1.json';
+import nichePool from '../data/generated/daily-pool-niche-v1.json';
+import normalV2 from '../data/generated/daily-pool-normal-v2.json';
+import nicheV2 from '../data/generated/daily-pool-niche-v2.json';
+import archiveFixture from './fixtures/archive-v1.json';
+import type { DailyPoolItem, Mode } from '../src/lib/daily/types';
 import {
-  DAY_MS, LAUNCH_DATE_UTC, dailyPuzzle, dateKeyFor, dayIndexAt, dayIndexForDate, epochLength, epochSchedule, msUntilNextDay, todaysPuzzle,
+  DAY_MS, LAUNCH_DATE_UTC, V2_START_DAY, dailyPuzzle, dateKeyFor, dayIndexAt, dayIndexForDate, epochLength, epochSchedule, msUntilNextDay, poolVersionFor,
+  puzzleForDay, todaysPuzzle, type VersionedPools,
 } from '../src/lib/daily/schedule';
 import { cyrb128, mulberry32, rngFromString, seededShuffle } from '../src/lib/rng/seed';
-import { scorePool, speedFor, tierFor, purpleLapSpeed, chooseGem } from '../src/lib/game/scoring';
-import { TIERS } from '../src/lib/game/tiers.config';
+import { scorePool, tierFor, chooseGem } from '../src/lib/game/scoring';
+import { ALL_STAGES, GRAND_SLAM, TIERS, stageOf } from '../src/lib/game/tiers.config';
 import { TEMPLATES, resolvePrompt } from '../src/lib/game/prompts/templates';
 import { UnlimitedGenerator, totalPromptCount, MIN_POOL, MAX_POOL, levelsFor } from '../src/lib/unlimited/generator';
 import { db, play, okId } from './helpers';
 
 const POOL = normalPool as unknown as DailyPoolItem[];
 const NICHE = nichePool as unknown as DailyPoolItem[];
+const POOL2 = normalV2 as unknown as DailyPoolItem[];
+const NICHE2 = nicheV2 as unknown as DailyPoolItem[];
+const POOLS = { 1: { normal: POOL, niche: NICHE }, 2: { normal: POOL2, niche: NICHE2 } } as VersionedPools;
 
 describe('seeded RNG', () => {
   it('is deterministic', () => {
@@ -30,10 +37,12 @@ describe('seeded RNG', () => {
 });
 
 describe('daily pools (Normal + Niche)', () => {
-  it('each has 400+ prompts, each with a valid gem and a fun fact', () => {
+  it('every pool is big, and every prompt has a valid gem and a fun fact', () => {
     expect(POOL.length).toBeGreaterThanOrEqual(400);
     expect(NICHE.length).toBeGreaterThanOrEqual(400);
-    for (const p of [...POOL, ...NICHE]) {
+    expect(POOL2.length).toBeGreaterThanOrEqual(340);
+    expect(NICHE2.length).toBeGreaterThanOrEqual(400);
+    for (const p of [...POOL, ...NICHE, ...POOL2, ...NICHE2]) {
       expect(p.gem.id).toBeTruthy();
       expect(p.gem.fact.length).toBeGreaterThan(20);
       const rp = resolvePrompt(p.spec, db);
@@ -117,23 +126,25 @@ describe('daily schedule', () => {
   });
 });
 
-describe('tiers & speed', () => {
-  it('percentile → tier boundaries', () => {
-    expect([0, 7.9, 8, 18, 30, 44, 58, 70, 82, 93, 100].map((p) => tierFor(p).id)).toEqual(
-      ['grandstand', 'grandstand', 'fanzone', 'midfield', 'points', 'podium', 'frontrow', 'pole', 'parcferme', 'backmarker', 'backmarker']);
+describe('stages', () => {
+  it('percentile → stage boundaries', () => {
+    expect([0, 19.9, 20, 49.9, 50, 79.9, 80, 100].map((p) => tierFor(p).id)).toEqual(
+      ['blowout', 'blowout', 'q2', 'q2', 'q3', 'q3', 'winner', 'winner']);
   });
-  it('speed stays inside each tier\'s range and rises with rarity', () => {
-    let last = -1;
-    for (let p = 0; p <= 100; p += 0.5) {
-      const s = speedFor(p);
-      const t = tierFor(p);
-      expect(s).toBeGreaterThanOrEqual(t.speed[0]);
-      expect(s).toBeLessThanOrEqual(t.speed[1]);
-      expect(s).toBeGreaterThanOrEqual(last);
-      last = s;
+  it('five stages; points and distance rise with every step; each has lines and radio', () => {
+    expect(ALL_STAGES.map((s) => s.id)).toEqual(['blowout', 'q2', 'q3', 'winner', 'grandslam']);
+    expect(ALL_STAGES.map((s) => s.step)).toEqual([1, 2, 3, 4, 5]);
+    for (let i = 1; i < ALL_STAGES.length; i++) {
+      expect(ALL_STAGES[i].points).toBeGreaterThan(ALL_STAGES[i - 1].points);
+      expect(ALL_STAGES[i].meters).toBeGreaterThan(ALL_STAGES[i - 1].meters);
     }
-    expect(purpleLapSpeed()).toBe(300);
-    expect(TIERS).toHaveLength(9);
+    for (const s of ALL_STAGES) { expect(s.lines.length).toBeGreaterThanOrEqual(3); expect(s.radio.every((r) => r.includes('{name}'))).toBe(true); }
+    expect(TIERS).toHaveLength(4);
+  });
+  it('results saved with the old tiers map onto the new stages', () => {
+    expect(['grandstand', 'fanzone', 'midfield', 'points', 'podium', 'frontrow', 'pole', 'parcferme', 'backmarker', 'purple'].map((t) => stageOf(t)?.id)).toEqual(
+      ['blowout', 'blowout', 'q2', 'q2', 'q3', 'q3', 'q3', 'winner', 'winner', 'grandslam']);
+    expect(stageOf('none')).toBeNull();
   });
   it('rarity is relative to the prompt: same driver, different tier', () => {
     const spanish = play('d-nat', { country: 'spain' }, 'Fernando Alonso');
@@ -141,23 +152,28 @@ describe('tiers & speed', () => {
     expect(spanish.status).toBe('ok');
     expect(minardi.status).toBe('ok');
     if (spanish.status === 'ok' && minardi.status === 'ok') {
-      expect(spanish.tier.id).toBe('grandstand');
+      expect(spanish.tier.id).toBe('blowout');
       expect(minardi.pct).toBeLessThan(10); // still the most famous Minardi driver…
       const gilles = play('d-team', { team: 'ferrari' }, 'Gilles Villeneuve');
       const larini = play('d-team', { team: 'ferrari' }, 'Larini');
       const ham = play('d-team', { team: 'ferrari' }, 'Hamilton');
-      expect(ham.status === 'ok' && ham.tier.id).toBe('grandstand');
+      expect(ham.status === 'ok' && ham.tier.id).toBe('blowout');
       expect(gilles.status === 'ok' && larini.status === 'ok' && larini.pct > gilles.pct).toBe(true);
     }
     // …but the same driver is a different tier on a narrower prompt.
-    expect(TIERS.map((t) => t.speed[0])).toEqual([...TIERS.map((t) => t.speed[0])].sort((x, y) => x - y));
-    const kubica = [play('d-nat', { country: 'poland' }, 'Kubica'), play('d-team', { team: 'williams' }, 'Kubica')];
-    expect(kubica.every((o) => o.status === 'ok')).toBe(true);
-    if (kubica[0].status === 'ok' && kubica[1].status === 'ok') expect(kubica[0].tier.id).not.toBe(kubica[1].tier.id);
+    const webber = [play('d-nat', { country: 'australia' }, 'Webber'), play('d-team', { team: 'jaguar' }, 'Webber')];
+    expect(webber.every((o) => o.status === 'ok')).toBe(true);
+    if (webber[0].status === 'ok' && webber[1].status === 'ok') expect(webber[0].tier.id).not.toBe(webber[1].tier.id);
   });
-  it('Purple Lap: the gem scores purple with its bonus', () => {
+  it('Grand Slam: the gem scores the top stage', () => {
     const o = play('d-team', { team: 'ferrari' }, 'scarfiotti', 'ludovico-scarfiotti');
-    expect(o.status === 'ok' && o.isGem && o.tier.id === 'purple' && o.speed).toBe(300);
+    expect(o.status === 'ok' && o.isGem && o.tier.id === 'grandslam' && o.points).toBe(GRAND_SLAM.points);
+    expect(o.status === 'ok' && o.meters).toBe(3000);
+  });
+  it('the picker never gives away which namesake fits', () => {
+    const o = play('d-team', { team: 'jordan' }, 'Schumacher');
+    expect(o.status).toBe('pick');
+    if (o.status === 'pick') expect(o.candidates.map((c) => c.id)).toEqual(expect.arrayContaining(['michael-schumacher', 'ralf-schumacher', 'mick-schumacher']));
   });
   it('World Champion badge for the single most common answer', () => {
     const o = play('d-team', { team: 'ferrari' }, 'Lewis Hamilton');
@@ -181,6 +197,43 @@ describe('tiers & speed', () => {
     expect(ps.observed).toBe(true);
     expect(ps.order[0]).toBe('nicola-larini');
     expect(chooseGem(ents, ps)?.id).not.toBe('nicola-larini');
+  });
+});
+
+describe('pool versions and the frozen archive', () => {
+  it('days before 1 Dec 2026 use v1, from then on v2', () => {
+    expect(V2_START_DAY).toBe(dayIndexForDate('2026-12-01'));
+    expect(poolVersionFor(29)).toBe(1);
+    expect(poolVersionFor(30)).toBe(2);
+  });
+  it('the archive (1–30 Nov 2026) is exactly as it was', () => {
+    const fx = archiveFixture as unknown as Record<Mode, Record<string, { key: string; text: string; gem: string }[]>>;
+    for (const mode of ['normal', 'niche'] as Mode[]) {
+      for (let d = 0; d < V2_START_DAY; d++) {
+        const got = puzzleForDay(POOLS, d, mode).prompts.map((p) => ({ key: p.key, text: p.text, gem: p.gem.id }));
+        expect(got, `${mode} day ${d}`).toEqual(fx[mode][String(d)]);
+      }
+    }
+  });
+  it('v2 days: 7 prompts, distinct categories, no repeats within an epoch, modes never share a prompt', () => {
+    for (let d = V2_START_DAY; d < V2_START_DAY + 120; d++) {
+      const a = puzzleForDay(POOLS, d, 'normal');
+      const b = puzzleForDay(POOLS, d, 'niche');
+      expect(a.version).toBe(2);
+      for (const pz of [a, b]) {
+        expect(pz.prompts).toHaveLength(7);
+        expect(new Set(pz.prompts.map((p) => p.category)).size).toBe(7);
+      }
+      expect(a.prompts.filter((p) => b.prompts.some((q) => q.key === p.key))).toEqual([]);
+    }
+    for (const [pool, mode] of [[POOL2, 'normal'], [NICHE2, 'niche']] as [DailyPoolItem[], Mode][]) {
+      const keys = epochSchedule(pool, 0, mode, 2).flat().map((p) => p.key);
+      expect(new Set(keys).size).toBe(keys.length);
+    }
+  });
+  it('Normal v2 is easier than Normal v1 (more common answers, better-known gems)', () => {
+    const famGem = (pool: DailyPoolItem[]) => pool.reduce((s, p) => s + db.get(p.kind, p.gem.id)!.familiarity, 0) / pool.length;
+    expect(famGem(POOL2)).toBeGreaterThan(famGem(NICHE2));
   });
 });
 

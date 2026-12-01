@@ -1,72 +1,138 @@
 /**
- * RARITY TIERS — the one file to tune scoring.
+ * THE FIVE STAGES — the one file to tune scoring.
  *
- * Each valid answer gets a RARITY PERCENTILE (0 = the most obvious answer in this prompt's pool,
- * 100 = the most obscure). The percentile picks the tier; within a tier, speed is interpolated
- * by the exact percentile so answers aren't all identical.
+ * Each valid answer gets a RARITY PERCENTILE inside its prompt's pool (0 = the most obvious
+ * answer, 100 = the most obscure). The percentile picks one of four stages; the prompt's hidden
+ * gem is always a GRAND SLAM. Every stage has fixed points and a fixed distance your car drives.
  *
- * Rarity percentile = blend of
- *   - rank percentile: where the answer sits when the pool is sorted by familiarity, and
- *   - pick-share percentile: share of (estimated) players who'd pick a MORE familiar answer,
- *     using softmax(familiarity / RARITY_SOFTMAX_T). Once real answer counts exist (backend),
- *     these estimates are replaced by observed shares.
+ * Rarity percentile = blend of rank-in-pool and an estimated pick-share (softmax of familiarity);
+ * once real answer counts exist (backend), observed shares replace the estimates.
  */
 
-export type TierId =
-  | 'grandstand' | 'fanzone' | 'midfield' | 'points' | 'podium' | 'frontrow' | 'pole' | 'parcferme' | 'backmarker' | 'purple';
+export type TierId = 'blowout' | 'q2' | 'q3' | 'winner' | 'grandslam';
+/** How the driver reacts in the driver cam. */
+export type Emotion = 'gutted' | 'meh' | 'pleased' | 'ecstatic' | 'legendary' | 'frustrated';
 
 export interface TierDef {
   id: TierId;
+  /** Stage name, as shown big on the result card. */
   name: string;
-  /** Upper bound (exclusive, except 100) of rarity percentile for this tier. */
+  /** Upper bound (exclusive, except 100) of rarity percentile. Unused for the Grand Slam. */
   maxPct: number;
-  speed: [number, number];
+  points: number;
+  /** Metres your car drives for this answer. */
+  meters: number;
   color: string;
-  /** Emoji used in the spoiler-free share grid. */
+  /** Spoiler-free share grid emoji. */
   emoji: string;
-  /** Short text icon so tiers never rely on colour alone. */
-  icon: string;
-  blurb: string;
+  /** Position on the COMMON → RARE bar (1–5). */
+  step: number;
+  emotion: Emotion;
+  /** One of these is shown under the stage name (varies answer to answer). */
+  lines: string[];
+  /** Race-engineer radio to YOUR driver ({name} = their first name). */
+  radio: string[];
 }
 
-/** Nine tiers from most obvious to rarest (plus the Purple Lap gem). */
 export const TIERS: TierDef[] = [
-  { id: 'grandstand', name: 'Grandstand', maxPct: 8, speed: [5, 12], color: '#8d939b', emoji: '⬛', icon: '👥', blurb: 'What the whole crowd says' },
-  { id: 'fanzone', name: 'Fan Zone', maxPct: 18, speed: [15, 25], color: '#c9ced4', emoji: '⬜', icon: '🎌', blurb: 'Every fan knows this one' },
-  { id: 'midfield', name: 'Midfield', maxPct: 30, speed: [28, 40], color: '#a47148', emoji: '🟫', icon: '▤', blurb: 'Solid, safe, seen it before' },
-  { id: 'points', name: 'Points Finish', maxPct: 44, speed: [45, 60], color: '#22c55e', emoji: '🟩', icon: '＋', blurb: 'In the points' },
-  { id: 'podium', name: 'Podium', maxPct: 58, speed: [65, 85], color: '#f59e0b', emoji: '🟧', icon: '🏆', blurb: 'Champagne-worthy' },
-  { id: 'frontrow', name: 'Front Row', maxPct: 70, speed: [90, 110], color: '#fb7185', emoji: '🔶', icon: 'P2', blurb: 'Starting right at the front' },
-  { id: 'pole', name: 'Pole Position', maxPct: 82, speed: [115, 140], color: '#ffd400', emoji: '🟨', icon: 'P1', blurb: 'Yellow sector, top of the timesheet' },
-  { id: 'parcferme', name: 'Parc Fermé', maxPct: 93, speed: [145, 180], color: '#1f5bff', emoji: '🟦', icon: '🔒', blurb: 'A sealed-garage deep cut' },
-  { id: 'backmarker', name: 'Backmarker Legend', maxPct: 100, speed: [185, 230], color: '#c0141f', emoji: '🟥', icon: '🎞', blurb: 'Straight from the archive reel' },
+  {
+    id: 'blowout', name: 'Tyre Blowout', maxPct: 20, points: 10, meters: 100, color: '#94a3b8', emoji: '⬛', step: 1, emotion: 'gutted',
+    lines: [
+      'Everyone said it. Your tyre lets go.',
+      'The whole grid thought of that one. Puncture.',
+      'Too obvious. You limp back to the pits.',
+      'Same answer as the grandstands. Bang goes the rear-left.',
+    ],
+    radio: ['{name}, box box, we have a puncture.', 'Tyre\'s gone, {name}. Bring it home.', 'Puncture, {name}. Everybody went that way.'],
+  },
+  {
+    id: 'q2', name: 'Eliminated in Q2', maxPct: 50, points: 25, meters: 400, color: '#f97316', emoji: '🟧', step: 2, emotion: 'meh',
+    lines: [
+      'Decent lap, but not quick enough. Out in Q2.',
+      'Plenty got there first. You miss the cut.',
+      'Respectable. Watching Q3 from the garage.',
+      'Solid and safe, but not top ten.',
+    ],
+    radio: ['That\'s P12, {name}. Out in Q2, sorry.', 'Not quite enough, {name}. We\'re out in Q2.', 'Just missed the cut, {name}.'],
+  },
+  {
+    id: 'q3', name: 'Qualified for Q3', maxPct: 80, points: 50, meters: 800, color: '#facc15', emoji: '🟨', step: 3, emotion: 'pleased',
+    lines: [
+      'Into the top-ten shootout. Nicely done.',
+      'Fewer people found that one. Through to Q3.',
+      'Strong lap. You\'re fighting for pole.',
+      'A proper answer. Q3, here we come.',
+    ],
+    radio: ['Good lap, {name}! We\'re through to Q3.', 'Nice one, {name}. Top ten.', 'Q3, {name}! Great job.'],
+  },
+  {
+    id: 'winner', name: 'Race Winner', maxPct: 100, points: 100, meters: 1500, color: '#22c55e', emoji: '🟩', step: 4, emotion: 'ecstatic',
+    lines: [
+      'Lights to flag. Hardly anyone said that.',
+      'A deep cut. Champagne on the top step.',
+      'That\'s a win. The paddock is impressed.',
+      'Rare and right. You take the chequered flag.',
+    ],
+    radio: ['{name}, you\'ve won the race! Get in there!', 'P1, {name}! P1!', 'Race winner, {name}! What a drive!'],
+  },
 ];
 
-export const PURPLE_LAP: TierDef = {
-  id: 'purple', name: 'Purple Lap', maxPct: 100, speed: [250, 250], color: '#a020f0', emoji: '🟪', icon: '⏱', blurb: 'The fastest lap of the day: today\'s gem',
+/** The prompt's hidden gem: rare, fun and gettable. One per prompt. */
+export const GRAND_SLAM: TierDef = {
+  id: 'grandslam', name: 'Grand Slam', maxPct: 100, points: 250, meters: 3000, color: '#a855f7', emoji: '🟪', step: 5, emotion: 'legendary',
+  lines: [
+    'Pole, win, fastest lap, led every lap. The perfect answer.',
+    'You found today\'s hidden gem. Grand Slam.',
+    'Nobody saw that coming. A total masterclass.',
+  ],
+  radio: ['{name}... that\'s a GRAND SLAM! Unbelievable!', 'Pole, win, fastest lap, every lap led! Mega, {name}!', 'Grand Slam, {name}! History made!'],
 };
 
-/** Purple Lap = base speed + flat bonus. */
-export const PURPLE_LAP_BONUS = 50;
+/** When the clock runs out without a correct answer. */
+export const STALLED = {
+  id: 'none' as const, name: 'Stalled', points: 0, meters: 0, color: '#64748b', emoji: '✖️', step: 0, emotion: 'frustrated' as Emotion,
+  lines: ['The clock ran out. You stalled on the grid.', 'Anti-stall kicked in too late. The clock beat you.'],
+  radio: ['{name}, we\'re stalled. The clock\'s gone.', 'Stalled, {name}. Next one.'],
+};
+
+export const ALL_STAGES: TierDef[] = [...TIERS, GRAND_SLAM];
 
 export const RARITY_SOFTMAX_T = 12;
 /** 0 = pure pick-share, 1 = pure rank percentile. */
 export const RARITY_RANK_BLEND = 0.5;
 
-/** Share-grid emoji for a prompt where the clock ran out. */
-export const NO_ANSWER_EMOJI = '✖️';
-
-/** Running out of time scores nothing. */
-export const NO_ANSWER_SPEED = 0;
-
-/** "SAME AS THE WORLD CHAMPION" badge when you match the single most common answer. */
-export const WORLD_CHAMPION_BADGE = true;
-
-/** Daily mode: seconds per prompt (Krillion uses 25). Time spent in the "Which one?" picker is not counted. */
+/** Daily mode: seconds per prompt. Time spent in the "Which one?" picker is not counted. */
 export const DAILY_SECONDS_PER_PROMPT = 25;
+/** Normal gets a little longer to think than Niche. */
+export const SECONDS_BY_MODE = { normal: 30, niche: 25 } as const;
+export const secondsFor = (mode: 'normal' | 'niche'): number => SECONDS_BY_MODE[mode] ?? DAILY_SECONDS_PER_PROMPT;
 
 /** Red Flag rule: an answer can't be reused on another prompt the same day. */
 export const RED_FLAG_RULE = true;
 
 /** Unlimited: number of timeouts before you're retired. */
 export const UNLIMITED_STRIKES = 3;
+
+/** "Most common answer" flag (kept for stats; not shown on the result card). */
+export const WORLD_CHAMPION_BADGE = true;
+
+/** Pick a line deterministically from a seed string (so a reload shows the same line). */
+export function lineFor(lines: string[], seed: string): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) | 0;
+  return lines[Math.abs(h) % lines.length];
+}
+
+/** Stage lookup, including results saved before the five-stage system (old tier ids). */
+export function stageOf(id: string | undefined | null): TierDef | null {
+  const direct = ALL_STAGES.find((t) => t.id === id);
+  if (direct) return direct;
+  switch (id) {
+    case 'grandstand': case 'fanzone': return TIERS[0];
+    case 'midfield': case 'points': return TIERS[1];
+    case 'podium': case 'frontrow': case 'pole': return TIERS[2];
+    case 'parcferme': case 'backmarker': return TIERS[3];
+    case 'purple': return GRAND_SLAM;
+    default: return null; // 'none' / 'dnf' / unknown → stalled
+  }
+}

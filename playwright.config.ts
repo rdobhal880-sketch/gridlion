@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 
-/** Runs against the static export: `npm run build && npm run e2e`. Set PW_CHROME to use a local Chrome. */
+/** Runs against the production server: `npm run build && npm run e2e`. Set PW_CHROME to use a local Chrome. */
 export default defineConfig({
   testDir: 'e2e',
   timeout: 180_000,
@@ -12,5 +12,5 @@ export default defineConfig({
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
-  webServer: { command: 'node scripts/serve-static.mjs out 4173', port: 4173, reuseExistingServer: true },
+  webServer: { command: 'npx next start -p 4173', port: 4173, reuseExistingServer: true },
 });

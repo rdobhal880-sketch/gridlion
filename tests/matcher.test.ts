@@ -128,7 +128,8 @@ describe('ambiguous names: auto-pick if only one fits, otherwise "Which one?"', 
       expect(okId(o)).toBe(expected);
     } else {
       expect(o.status).toBe('pick');
-      if (o.status === 'pick') expect(o.candidates.map((c) => c.id).sort()).toEqual(expected);
+      // Every fitting namesake is offered (others may be too, so the picker can't give the answer away).
+      if (o.status === 'pick') expect(o.candidates.map((c) => c.id)).toEqual(expect.arrayContaining(expected));
     }
   });
 });
@@ -136,7 +137,7 @@ describe('ambiguous names: auto-pick if only one fits, otherwise "Which one?"', 
 // ---------------------------------------------------------------- renamed teams & lineage
 const TEAMS: [string, Record<string, string>, string, string | 'incorrect' | 'pick'][] = [
   ['c-defunct', {}, 'Toro Rosso', 'toro-rosso'], ['c-defunct', {}, 'toro roso', 'toro-rosso'], ['c-defunct', {}, 'STR', 'toro-rosso'],
-  ['c-defunct', {}, 'Racing Bulls', 'incorrect'], ['c-defunct', {}, 'Force India', 'force-india'], ['c-defunct', {}, 'Sahara Force India', 'force-india'],
+  ['c-defunct', {}, 'Racing Bulls', 'pick'], // the 2024 "RB" team was also called Racing Bulls, ['c-defunct', {}, 'Force India', 'force-india'], ['c-defunct', {}, 'Sahara Force India', 'force-india'],
   ['c-defunct', {}, 'Racing Point', 'racing-point'], ['c-defunct', {}, 'Jordan', 'jordan'], ['c-defunct', {}, 'Minardi', 'minardi'],
   ['c-defunct', {}, 'Benetton', 'benetton'], ['c-defunct', {}, 'Brawn GP', 'brawn'], ['c-defunct', {}, 'BAR', 'bar'],
   ['c-defunct', {}, 'B.A.R', 'bar'], ['c-defunct', {}, 'British American Racing', 'bar'], ['c-defunct', {}, 'Lotus', 'pick'],

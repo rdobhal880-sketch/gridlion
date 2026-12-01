@@ -1,14 +1,14 @@
 /**
  * Turns a typed answer into a game outcome for one prompt:
- * matcher → constraint check → (picker | "that's incorrect" (keep trying) | red flag | tier + speed + badges).
+ * matcher → constraint check → (picker | "that's incorrect" (keep trying) | red flag | stage + points + distance).
  */
 import type { AnyEntity, Driver, EntityKind } from '../data/types';
 import type { F1DB } from '../data/db';
 import { buildMatcherIndex, resolve, type DenyPair, type MatcherIndex } from '../matcher';
 import { basicNormalize, sanitizeInput } from '../matcher/normalize';
 import type { ResolvedPrompt } from './prompts/templates';
-import { scorePool, speedFor, tierFor, purpleLapSpeed, type PoolScore } from './scoring';
-import { PURPLE_LAP, RED_FLAG_RULE, WORLD_CHAMPION_BADGE, type TierDef } from './tiers.config';
+import { scorePool, tierFor, type PoolScore } from './scoring';
+import { GRAND_SLAM, RED_FLAG_RULE, WORLD_CHAMPION_BADGE, type TierDef } from './tiers.config';
 
 export type Badge = 'undercut' | 'world-champion';
 
@@ -25,7 +25,7 @@ export type Outcome =
     status: 'ok'; input: string; entityId: string; name: string;
     /** The input was misspelled and we corrected it (show strike-through → name). */
     corrected: boolean;
-    pct: number; share: number; tier: TierDef; speed: number; isGem: boolean; badges: Badge[];
+    pct: number; share: number; tier: TierDef; points: number; meters: number; isGem: boolean; badges: Badge[];
   };
 
 /** Per-prompt context, built once when the prompt is shown. */
@@ -69,11 +69,16 @@ export function hintFor(e: AnyEntity, db: F1DB): string {
   }
 }
 
-const candidates = (ids: string[], ctx: PromptContext): PickCandidate[] =>
-  ids.map((id) => ctx.db.get(ctx.prompt.kind, id)!).filter(Boolean)
-    .sort((a, b) => b.familiarity - a.familiarity)
-    .slice(0, 8)
-    .map((e) => ({ id: e.id, name: e.name, hint: hintFor(e, ctx.db) }));
+/**
+ * Picker options. `must` (the ones that fit) are always included, then the rest by familiarity,
+ * and the final list is sorted by familiarity alone: the picker never reveals which option fits.
+ */
+const candidates = (ids: string[], ctx: PromptContext, must: string[] = []): PickCandidate[] => {
+  const ents = [...new Set(ids)].map((id) => ctx.db.get(ctx.prompt.kind, id)!).filter(Boolean).sort((a, b) => b.familiarity - a.familiarity);
+  const keep = ents.filter((e) => must.includes(e.id)).slice(0, 8);
+  for (const e of ents) if (keep.length < 8 && !keep.includes(e)) keep.push(e);
+  return keep.sort((a, b) => b.familiarity - a.familiarity).map((e) => ({ id: e.id, name: e.name, hint: hintFor(e, ctx.db) }));
+};
 
 /**
  * Evaluate free text.
@@ -99,12 +104,13 @@ export function evaluateInput(raw: string, ctx: PromptContext, usedToday: Set<st
     return evaluateEntity(valid[0], input, ctx, usedToday, r.corrected);
   }
   if (valid.length > 1) {
-    return { status: 'pick', input, candidates: candidates(valid, ctx), reason: 'More than one fits: which one?' };
+    // Offer every name match (fitting or not), so the picker doesn't give the answer away.
+    return { status: 'pick', input, candidates: candidates(r.ids, ctx, valid), reason: 'More than one has that name: which one?' };
   }
   // A typo was resolved to a name that doesn't fit, but a close alternative DOES fit:
   // never mark it wrong silently and never "correct" into a valid answer; ask instead.
   if (altValid.length) {
-    return { status: 'pick', input, candidates: candidates([...r.ids, ...altValid], ctx), reason: 'Which one did you mean?' };
+    return { status: 'pick', input, candidates: candidates([...r.ids, ...(r.alts ?? [])], ctx, altValid), reason: 'Which one did you mean?' };
   }
   // Real entity (or entities), but none fits the prompt → "that's incorrect", keep trying.
   const ents = r.ids.map((id) => ctx.db.get(ctx.prompt.kind, id)!).sort((a, b) => b.familiarity - a.familiarity);
@@ -129,14 +135,13 @@ export function evaluateEntity(id: string, input: string, ctx: PromptContext, us
   }
   const pct = ctx.score.pct.get(id) ?? 0;
   const isGem = ctx.gemId === id;
-  const tier = isGem ? PURPLE_LAP : tierFor(pct);
-  const speed = isGem ? purpleLapSpeed() : speedFor(pct);
+  const tier = isGem ? GRAND_SLAM : tierFor(pct);
   const badges: Badge[] = [];
   if (e.cult && !isGem && pct < 97) badges.push('undercut');
   if (WORLD_CHAMPION_BADGE && ctx.score.order[0] === id) badges.push('world-champion');
   const looksDifferent = basicNormalize(input) !== basicNormalize(e.name);
   return {
     status: 'ok', input, entityId: id, name: e.name, corrected: corrected && looksDifferent,
-    pct, share: ctx.score.share.get(id) ?? 0, tier, speed, isGem, badges,
+    pct, share: ctx.score.share.get(id) ?? 0, tier, points: tier.points, meters: tier.meters, isGem, badges,
   };
 }

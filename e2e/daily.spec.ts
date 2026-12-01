@@ -1,23 +1,29 @@
 /**
- * Plays a full Daily Grand Prix in a real browser: Purple Lap, an obvious answer, a typo,
- * a real-but-wrong answer ("That's incorrect", then a right one), a "Which one?" picker (when today
- * has a shared surname), a timeout,
- * then checks results, sharing, and that refreshing can't reroll.
+ * Plays a full Daily Grand Prix in a real browser against the real server (`next start`):
+ * the one-time garage, a Grand Slam, an obvious answer, a typo, "That's incorrect" (then a right
+ * answer), the "Which one?" picker when today has a shared surname, a timeout, the results, and
+ * that refreshing can't reroll. Also checks the answers never reach the browser.
  *
+ * Answers are worked out here in Node with the same libraries the server uses.
  * SHOTS=dir saves screenshots of each stage.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { loadDatabaseNode } from '../src/lib/data/load-node';
-import { todaysPuzzle } from '../src/lib/daily/schedule';
+import { dayIndexAt, puzzleForDay, type VersionedPools } from '../src/lib/daily/schedule';
 import { buildContext, evaluateInput } from '../src/lib/game/evaluate';
 import { resolvePrompt } from '../src/lib/game/prompts/templates';
-import type { DailyPoolItem } from '../src/lib/daily/types';
-import normalPool from '../data/generated/daily-pool-normal.json';
-import nichePool from '../data/generated/daily-pool-niche.json';
+import type { Mode } from '../src/lib/daily/types';
+import normalV1 from '../data/generated/daily-pool-normal-v1.json';
+import nicheV1 from '../data/generated/daily-pool-niche-v1.json';
+import normalV2 from '../data/generated/daily-pool-normal-v2.json';
+import nicheV2 from '../data/generated/daily-pool-niche-v2.json';
+import deny from '../data/manual/denylist.json';
 
 const db = loadDatabaseNode();
+const POOLS = { 1: { normal: normalV1, niche: nicheV1 }, 2: { normal: normalV2, niche: nicheV2 } } as unknown as VersionedPools;
 const shots = process.env.SHOTS;
 const snap = async (page: Page, name: string, project: string) => { if (shots) await page.screenshot({ path: `${shots}/${project}-${name}.png` }); };
+const today = (mode: Mode) => puzzleForDay(POOLS, dayIndexAt(Date.now()), mode);
 
 /** A misspelling the matcher should fix: swap two middle letters of the surname. */
 const typo = (name: string) => {
@@ -29,20 +35,34 @@ const typo = (name: string) => {
   return parts.join(' ');
 };
 
+async function chooseGarage(page: Page) {
+  await expect(page.getByRole('heading', { name: 'Pick your team' })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('list', { name: 'Teams' }).getByRole('button').first().click();
+  await page.getByRole('button', { name: 'Next: your driver' }).click();
+  await page.getByRole('list', { name: 'Drivers' }).getByRole('button').nth(2).click();
+  await page.getByRole('button', { name: 'Into the car' }).click();
+}
+
 test('play a full Daily Grand Prix', async ({ page }, info) => {
-  const puzzle = todaysPuzzle(normalPool as unknown as DailyPoolItem[], Date.now(), 'normal');
-  const ctxs = puzzle.prompts.map((p) => buildContext(db, resolvePrompt(p.spec, db), p.gem.id));
+  const puzzle = today('normal');
+  const ctxs = puzzle.prompts.map((p) => buildContext(db, resolvePrompt(p.spec, db), p.gem.id, deny.pairs));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
   await page.goto('/');
-  await page.getByRole('button', { name: "LET'S RACE" }).or(page.getByRole('button', { name: 'NEXT' })).first().waitFor();
+  await page.getByRole('button', { name: 'Next' }).or(page.getByRole('button', { name: 'Let’s race' })).first().waitFor();
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(800);
   await snap(page, '01-menu', info.project.name);
+
+  // Nothing the browser can fetch contains today's answers.
+  const pub = await page.evaluate(() => fetch('/api/puzzle?mode=normal').then((r) => r.text()));
+  expect(pub).not.toContain(puzzle.prompts[0].gem.name);
+  expect(pub).not.toContain('"gem"');
+
   await page.getByRole('button', { name: /Normal/ }).first().click();
-  await page.getByRole('button', { name: 'START ENGINE' }).click();
-  await snap(page, '02-lights', info.project.name);
+  await chooseGarage(page);
+  await snap(page, '02-garage-done', info.project.name);
+  await page.getByRole('button', { name: 'Start engine' }).click();
 
   const used = new Set<string>();
   for (let i = 0; i < 7; i++) {
@@ -50,107 +70,99 @@ test('play a full Daily Grand Prix', async ({ page }, info) => {
     const item = puzzle.prompts[i];
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(item.text, { timeout: 15_000 });
     const input = page.getByLabel('Your answer');
-    const free = ctx.score.order.filter((id) => !used.has(id));
-    let answer: string;
-    let expectTier: RegExp | null = null;
-    if (i === 0) { answer = item.gem.name; expectTier = /PURPLE LAP/; }
-    else if (i === 1) { answer = db.get(ctx.prompt.kind, free[0])!.name; expectTier = /GRANDSTAND|MIDFIELD/; }
+    const free = ctx.score.order.filter((id) => !used.has(id) && id !== item.gem.id);
+    let answer = '';
+    let stage: RegExp | null = null;
+    if (i === 0) { answer = item.gem.name; stage = /Grand Slam/; used.add(item.gem.id); }
+    else if (i === 1) { answer = db.get(ctx.prompt.kind, free[0])!.name; stage = /Tyre Blowout|Eliminated in Q2/; used.add(free[0]); }
     else if (i === 2) {
-      // A mid-pool answer with a long enough surname to misspell.
-      const target = free.slice(Math.floor(free.length * 0.4)).map((id) => db.get(ctx.prompt.kind, id)!).find((e) => { const o = evaluateInput(typo(e.name), ctx); return typo(e.name) !== e.name && o.status === 'ok' && o.corrected; }) ?? db.get(ctx.prompt.kind, free[1])!;
+      const target = free.slice(Math.floor(free.length * 0.4)).map((id) => db.get(ctx.prompt.kind, id)!)
+        .find((e) => { const o = evaluateInput(typo(e.name), ctx); return typo(e.name) !== e.name && o.status === 'ok' && o.corrected; }) ?? db.get(ctx.prompt.kind, free[1])!;
       answer = typo(target.name);
-    }
-    else if (i === 3) {
-      // A real entity of the right kind that does NOT fit → "That's incorrect", keep trying.
+      used.add(target.id);
+    } else if (i === 3) {
+      // A real name of the right kind that does NOT fit → "That's incorrect", keep trying.
       const wrong = db.entities(ctx.prompt.kind).filter((e) => !ctx.prompt.pool.has(e.id)).sort((a, b) => b.familiarity - a.familiarity)[0];
       await input.fill(wrong.name);
       await input.press('Enter');
       await expect(page.locator('#answer-feedback')).toContainText("That's incorrect");
       await snap(page, '04-incorrect', info.project.name);
       answer = db.get(ctx.prompt.kind, free[3])!.name;
+      used.add(free[3]);
     } else if (i === 4) {
-      // Unrecognised text: also "That's incorrect", and it must NOT cost the prompt.
       await input.fill('zzqx notadriver');
       await input.press('Enter');
       await expect(page.locator('#answer-feedback')).toContainText("That's incorrect");
-      answer = db.get(ctx.prompt.kind, free[Math.floor(free.length * 0.85)])!.name;
+      const id = free[Math.floor(free.length * 0.85)];
+      answer = db.get(ctx.prompt.kind, id)!.name;
+      used.add(id);
     } else if (i === 5) {
-      // Try a shared surname to trigger the picker, when one exists in this pool.
-      const shared = free.map((id) => db.get(ctx.prompt.kind, id)!).find((e) => {
-        const o = evaluateInput(e.name.split(' ').pop()!, ctx);
-        return o.status === 'pick';
-      });
-      answer = shared ? shared.name.split(' ').pop()! : db.get(ctx.prompt.kind, free[2])!.name;
+      const shared = free.map((id) => db.get(ctx.prompt.kind, id)!).find((e) => evaluateInput(e.name.split(' ').pop()!, ctx).status === 'pick');
       if (shared) {
-        await input.fill(answer);
+        await input.fill(shared.name.split(' ').pop()!);
         await input.press('Enter');
-        await expect(page.getByRole('dialog', { name: /WHICH ONE/i })).toBeVisible();
+        await expect(page.getByRole('dialog', { name: 'Which one?' })).toBeVisible();
         await snap(page, '05-picker', info.project.name);
-        await page.getByRole('dialog').getByRole('button').first().click();
-        answer = '';
-      }
+        await page.getByRole('dialog').getByRole('button', { name: new RegExp(shared.name) }).click();
+      } else answer = db.get(ctx.prompt.kind, free[2])!.name;
     } else {
-      // Last prompt: let the clock run out.
-      answer = '';
-      await snap(page, '06-prompt', info.project.name);
-      await expect(page.getByText('No correct answer in time')).toBeVisible({ timeout: 40_000 });
+      // Last question: let the clock run out.
+      await expect(page.getByText('No answer in time', { exact: true })).toBeVisible({ timeout: 45_000 });
     }
-    if (answer) {
-      await input.fill(answer);
-      if (i === 0) await snap(page, '03-typing', info.project.name);
-      await input.press('Enter');
-    }
-    const next = page.getByRole('button', { name: /NEXT PROMPT|CHEQUERED FLAG/ });
-    await next.waitFor({ timeout: 40_000 });
-    if (expectTier) await expect(page.locator('main')).toContainText(expectTier);
-    if (i === 0) { await page.waitForTimeout(1200); await snap(page, '04-purple', info.project.name); }
-    if (i === 1) { await page.waitForTimeout(1200); await snap(page, '04-grandstand', info.project.name); }
-    if (i === 3) await expect(page.locator('main')).toContainText('after 1 incorrect guess');
-    if (i === 2) { await expect(page.locator('main s')).toBeVisible(); await snap(page, '04-corrected', info.project.name); }
-    await expect(page.getByRole('region', { name: 'Results classification' })).toBeVisible();
-    const accepted = ctx.score.order.find((id) => answer && db.get(ctx.prompt.kind, id)!.name === answer);
-    if (accepted) used.add(accepted);
+    if (answer) { await input.fill(answer); await input.press('Enter'); }
+    const next = page.getByRole('button', { name: /Next question|Take the chequered flag/ });
+    await next.waitFor({ timeout: 45_000 });
+    if (stage) await expect(page.locator('#stage-name')).toHaveText(stage);
+    if (i === 2) await expect(page.locator('main')).toContainText('You typed');
+    await snap(page, `03-stage-${i}`, info.project.name);
+    // The card never shows a rarity percentage.
+    await expect(page.locator('main')).not.toContainText('%');
 
-    // Refreshing mid-GP can't reroll: the same next prompt comes back.
     if (i === 1) {
+      // Refreshing mid-race can't reroll: the next question comes back.
       await page.reload();
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(puzzle.prompts[2].text, { timeout: 15_000 });
       continue;
     }
-    // Nothing may widen the page (on phones that shifts every tap).
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await next.click();
   }
 
-  await expect(page.getByText('CHEQUERED FLAG')).toBeVisible();
-  await page.waitForTimeout(1200);
+  await expect(page.getByRole('heading', { name: 'Chequered flag' })).toBeVisible();
   await snap(page, '07-results', info.project.name);
-  const share = await page.locator('pre').innerText();
-  expect(share).toMatch(new RegExp(`GRIDLION GP #${puzzle.gp} 🏁 Top speed [\\d,]+ km/h`));
-  expect([...share.split('\n')[1]].filter((c) => /\p{Extended_Pictographic}/u.test(c)).length).toBeGreaterThanOrEqual(7);
-  // The finished GP stays finished after a reload.
   await page.reload();
-  await expect(page.getByText('CHEQUERED FLAG')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Chequered flag' })).toBeVisible({ timeout: 15_000 });
+
+  // The garage is a one-time choice: Niche goes straight to the start.
+  await page.goto('/#niche');
+  await expect(page.getByRole('button', { name: 'Start engine' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('heading', { name: 'Pick your team' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-test('archive replays a past day in both modes, marked as archive', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('gridlion:settings', JSON.stringify({ seenHowTo: true })));
-  await page.goto('/#archive');
-  await page.getByRole('tab', { name: 'NICHE' }).click();
-  await page.getByRole('button', { name: /GP #29/ }).click();
-  await expect(page.getByText(/ARCHIVE · doesn't count toward your streak/)).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator('main h2')).toContainText('NICHE');
-});
-
-test('niche mode: its own prompts, Purple Lap works', async ({ page }, info) => {
-  await page.addInitScript(() => localStorage.setItem('gridlion:settings', JSON.stringify({ seenHowTo: true })));
-  const puzzle = todaysPuzzle(nichePool as unknown as DailyPoolItem[], Date.now(), 'niche');
+test('niche: its own questions, and the gem is a Grand Slam', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('gridlion:settings', JSON.stringify({ seenHowTo: true }));
+    localStorage.setItem('gridlion:garage', JSON.stringify({ teamId: 'williams', teamName: 'Williams', driverId: 'alexander-albon', driverName: 'Alexander Albon', driverFirst: 'Alexander', driverLast: 'Albon', number: 23, code: 'ALB', season: 2026 }));
+  });
+  const puzzle = today('niche');
   await page.goto('/#niche');
-  await page.getByRole('button', { name: 'START ENGINE' }).click();
+  await page.getByRole('button', { name: 'Start engine' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(puzzle.prompts[0].text, { timeout: 15_000 });
-  await snap(page, '08-niche-prompt', info.project.name);
   await page.getByLabel('Your answer').fill(puzzle.prompts[0].gem.name);
   await page.getByLabel('Your answer').press('Enter');
-  await expect(page.locator('main')).toContainText('PURPLE LAP', { timeout: 10_000 });
+  await expect(page.locator('#stage-name')).toHaveText('Grand Slam', { timeout: 10_000 });
+});
+
+test('archive replays a past day; future days are refused', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('gridlion:settings', JSON.stringify({ seenHowTo: true }));
+    localStorage.setItem('gridlion:garage', JSON.stringify({ teamId: 'ferrari', teamName: 'Ferrari', driverId: 'charles-leclerc', driverName: 'Charles Leclerc', driverFirst: 'Charles', driverLast: 'Leclerc', number: 16, code: 'LEC', season: 2026 }));
+  });
+  await page.goto('/#archive');
+  await page.getByRole('tab', { name: 'Niche' }).click();
+  await page.getByRole('button', { name: /GP 29/ }).click();
+  await expect(page.locator('main')).toContainText('Archive', { timeout: 15_000 });
+  const res = await page.evaluate(() => fetch('/api/puzzle?mode=normal&date=2099-01-01').then((r) => r.status));
+  expect(res).toBe(403);
 });

@@ -1,17 +1,15 @@
-/** Spoiler-free share text + an image card drawn on a canvas. */
-import { NO_ANSWER_EMOJI, PURPLE_LAP, TIERS } from '../game/tiers.config';
-import type { DayProgress } from './progress';
-
-export const fmtSpeed = (n: number) => n.toLocaleString('en-GB');
+/** Spoiler-free share text + an image card drawn on a canvas. Never includes answers. */
+import { ALL_STAGES, STALLED, stageOf } from '../game/tiers.config';
+import { fmtKm, fmtNum, type DayProgress } from './progress';
 
 export function emojiFor(tier: string): string {
-  if (tier === 'purple') return PURPLE_LAP.emoji;
-  return TIERS.find((t) => t.id === tier)?.emoji ?? NO_ANSWER_EMOJI;
+  return stageOf(tier)?.emoji ?? STALLED.emoji;
 }
+const colorFor = (tier: string) => stageOf(tier)?.color ?? '#3b3a5c';
 
 export function shareText(p: DayProgress, url: string): string {
   const grid = p.answers.map((a) => emojiFor(a.tier)).join('');
-  const head = `GRIDLION ${p.mode === 'niche' ? 'NICHE ' : ''}${p.archive ? 'Archive ' : ''}GP #${p.gp} 🏁 Top speed ${fmtSpeed(p.total)} km/h`;
+  const head = `GRIDLION ${p.mode === 'niche' ? 'Niche ' : ''}${p.archive ? 'Archive ' : ''}GP #${p.gp} 🏁 ${fmtNum(p.points)} pts · ${fmtKm(p.meters)}`;
   return `${head}\n${grid}\n${url}`;
 }
 
@@ -35,55 +33,62 @@ export async function nativeShare(text: string): Promise<boolean> {
   } catch { return false; }
 }
 
-const colorFor = (tier: string) => (tier === 'purple' ? PURPLE_LAP.color : TIERS.find((t) => t.id === tier)?.color ?? '#3a3f47');
-
-/** 1080×1080 results card. Returns a PNG data URL. */
-export function drawShareCard(p: DayProgress): string {
-  const S = 1080;
+/** 1080×1350 results card (portrait, fits stories and chats). Returns a PNG data URL. */
+export function drawShareCard(p: DayProgress, livery?: { primary: string; accent: string }): string {
+  const W = 1080, H = 1350;
   const c = document.createElement('canvas');
-  c.width = S; c.height = S;
+  c.width = W; c.height = H;
   const g = c.getContext('2d')!;
-  // carbon background
-  g.fillStyle = '#0b0d10'; g.fillRect(0, 0, S, S);
-  for (let y = 0; y < S; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < S; x += 8) { g.fillStyle = 'rgba(255,255,255,0.025)'; g.fillRect(x, y, 4, 4); }
-  // red stripe
-  g.fillStyle = '#ff1e2d'; g.fillRect(0, 0, S, 14);
-  // chequered corner
-  for (let r = 0; r < 4; r++) for (let q = 0; q < 6; q++) if ((r + q) % 2 === 0) { g.fillStyle = '#f2f2f2'; g.fillRect(S - 6 * 28 + q * 28 - 60, 70 + r * 28, 28, 28); }
-  g.fillStyle = '#f2f2f2';
-  g.font = '900 96px "Titillium Web", system-ui, sans-serif';
-  g.fillText('GRIDLION', 70, 160);
-  g.font = '600 40px "Titillium Web", system-ui, sans-serif';
-  g.fillStyle = '#9aa0a6';
-  g.fillText(`${p.mode === 'niche' ? 'NICHE · ' : ''}${p.archive ? 'ARCHIVE · ' : ''}GRAND PRIX #${p.gp} · ${p.date}`, 72, 220);
-  // speed
-  g.fillStyle = '#f2f2f2';
-  g.font = '800 190px "JetBrains Mono", ui-monospace, monospace';
-  g.fillText(fmtSpeed(p.total), 70, 470);
-  g.font = '700 54px "Titillium Web", system-ui, sans-serif';
-  g.fillStyle = '#ff1e2d';
-  g.fillText('KM/H TOP SPEED', 76, 545);
-  // tier tiles (no answers: spoiler-free)
-  const w = 118, gap = 18, y = 640;
+  // dusk sky
+  const sky = g.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, '#141233');
+  sky.addColorStop(0.55, '#3b1f5c');
+  sky.addColorStop(0.82, '#c2475e');
+  sky.addColorStop(1, '#f29a4a');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  // kerb stripe
+  for (let x = 0; x < W; x += 60) { g.fillStyle = (x / 60) % 2 ? '#f5f3ff' : '#ff2d3d'; g.fillRect(x, H - 36, 60, 36); }
+  // team stripe
+  if (livery) { g.fillStyle = livery.primary; g.fillRect(0, 0, W, 18); g.fillStyle = livery.accent; g.fillRect(0, 18, W, 6); }
+
+  g.fillStyle = '#f5f3ff';
+  g.font = 'italic 900 112px "Titillium Web", system-ui, sans-serif';
+  g.fillText('GRIDLION', 72, 190);
+  g.font = '700 44px "Barlow Condensed", system-ui, sans-serif';
+  g.fillStyle = '#c9c5ea';
+  g.fillText(`${p.mode === 'niche' ? 'Niche' : 'Normal'}${p.archive ? ' archive' : ''} · Grand Prix #${p.gp} · ${p.date}`, 76, 254);
+
+  g.fillStyle = '#f5f3ff';
+  g.font = '800 230px "Barlow Condensed", system-ui, sans-serif';
+  g.fillText(fmtNum(p.points), 66, 500);
+  g.font = '700 56px "Barlow Condensed", system-ui, sans-serif';
+  g.fillStyle = '#ffd60a';
+  g.fillText(`points  ·  ${fmtKm(p.meters)} driven`, 76, 578);
+
+  // stage tiles (spoiler-free)
+  const w = 124, gap = 16, y = 680;
   p.answers.forEach((a, i) => {
-    const x = 70 + i * (w + gap);
+    const x = 72 + i * (w + gap);
     g.fillStyle = colorFor(a.tier);
-    g.fillRect(x, y, w, w);
-    g.fillStyle = ['grandstand', 'fanzone', 'pole'].includes(a.tier) ? '#0b0d10' : '#f2f2f2';
-    g.font = '800 34px "JetBrains Mono", monospace';
+    g.beginPath(); g.roundRect(x, y, w, w, 18); g.fill();
+    g.fillStyle = a.tier === 'q3' || a.tier === 'blowout' ? '#141233' : '#ffffff';
+    g.font = '800 46px "Barlow Condensed", sans-serif';
     g.textAlign = 'center';
-    g.fillText(a.speed ? `+${a.speed}` : '0', x + w / 2, y + w / 2 + 12);
+    g.fillText(a.points ? `+${a.points}` : '0', x + w / 2, y + w / 2 + 16);
     g.textAlign = 'start';
-    g.fillStyle = '#9aa0a6';
-    g.font = '600 26px "Titillium Web", sans-serif';
-    g.fillText(`P${i + 1}`, x, y + w + 36);
   });
-  const purple = p.answers.filter((a) => a.isGem).length;
-  g.fillStyle = purple ? PURPLE_LAP.color : '#9aa0a6';
-  g.font = '700 42px "Titillium Web", sans-serif';
-  g.fillText(purple ? `⏱ ${purple} PURPLE LAP${purple > 1 ? 'S' : ''}` : 'NO PURPLE LAP TODAY', 70, 900);
-  g.fillStyle = '#5b616b';
-  g.font = '600 30px "Titillium Web", sans-serif';
-  g.fillText('Name it. Go rarer. Go faster.', 70, 1010);
+  // legend
+  let ly = 900;
+  g.font = '700 36px "Barlow Condensed", sans-serif';
+  for (const st of [...ALL_STAGES].reverse()) {
+    const n = p.answers.filter((a) => a.tier === st.id).length;
+    if (!n) continue;
+    g.fillStyle = st.color; g.beginPath(); g.roundRect(76, ly - 28, 32, 32, 6); g.fill();
+    g.fillStyle = '#f5f3ff'; g.fillText(`${st.name}  ×${n}`, 124, ly);
+    ly += 52;
+  }
+  g.fillStyle = 'rgba(245,243,255,0.75)';
+  g.font = '600 34px "Titillium Web", sans-serif';
+  g.fillText('Name it. Go rarer. Go further.', 72, H - 84);
   return c.toDataURL('image/png');
 }

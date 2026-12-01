@@ -1,10 +1,8 @@
 /**
- * Prompt-relative rarity → tier → speed. Rarity is ALWAYS relative to the prompt's pool.
+ * Prompt-relative rarity → stage → points + distance. Rarity is ALWAYS relative to the prompt's pool.
  */
 import type { AnyEntity } from '../data/types';
-import {
-  PURPLE_LAP, PURPLE_LAP_BONUS, RARITY_RANK_BLEND, RARITY_SOFTMAX_T, TIERS, type TierDef,
-} from './tiers.config';
+import { RARITY_RANK_BLEND, RARITY_SOFTMAX_T, TIERS, type TierDef } from './tiers.config';
 
 export interface PoolScore {
   /** Pool ids, most familiar first. */
@@ -50,24 +48,13 @@ export function scorePool(entities: AnyEntity[], counts?: Map<string, number>): 
   return { order: order.map((e) => e.id), pct, share, observed };
 }
 
+/** Stage for a rarity percentile (the Grand Slam is decided by the gem, not the percentile). */
 export function tierFor(pct: number): TierDef {
   for (const t of TIERS) if (pct < t.maxPct) return t;
   return TIERS[TIERS.length - 1];
 }
 
-/** Speed gain for a percentile: interpolated inside its tier. */
-export function speedFor(pct: number): number {
-  const i = TIERS.findIndex((t) => pct < t.maxPct);
-  const idx = i === -1 ? TIERS.length - 1 : i;
-  const t = TIERS[idx];
-  const lo = idx === 0 ? 0 : TIERS[idx - 1].maxPct;
-  const f = Math.max(0, Math.min(1, (pct - lo) / (t.maxPct - lo)));
-  return Math.round(t.speed[0] + f * (t.speed[1] - t.speed[0]));
-}
-
-export const purpleLapSpeed = () => PURPLE_LAP.speed[0] + PURPLE_LAP_BONUS;
-
-// ------------------------------------------------------------------ the gem (Purple Lap)
+// ------------------------------------------------------------------ the gem (Grand Slam)
 
 export interface GemPick { id: string; score: number }
 

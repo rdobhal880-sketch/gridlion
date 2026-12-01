@@ -1,9 +1,11 @@
 /**
- * Builds the two curated DAILY pools:
- *   data/generated/daily-pool-normal.json  — for the average fan: famous subjects, plenty of
- *                                            obvious answers, gems that most fans could get
- *   data/generated/daily-pool-niche.json   — for the anoraks: deep cuts, stacked constraints,
- *                                            single-race trivia, obscure-but-gettable gems
+ * Builds the two curated DAILY pools (version 2, used from 1 Dec 2026 — GP #31):
+ *   data/generated/daily-pool-normal-v2.json — for the average fan: famous subjects, 1980 onwards,
+ *                                              plenty of obvious answers, no tricky stacked questions
+ *   data/generated/daily-pool-niche-v2.json  — for the anoraks: no easy questions, older eras,
+ *                                              stacked constraints, single races, rare gems
+ * The v1 files (daily-pool-*-v1.json) are FROZEN: they serve every archive day before GP #31 and
+ * must never be rebuilt.
  * Each prompt has a Purple Lap gem with a data-derived fun fact, sorted into difficulty buckets.
  * Niche never reuses a Normal prompt.
  *
@@ -33,6 +35,10 @@ const OBVIOUS_FAMILIARITY = 55;
 const TARGET: Record<Difficulty, number> = { easy: 64, medium: 128, hard: 128, veryhard: 64, wildcard: 64 };
 
 interface ModeConfig {
+  /** Templates never used in this mode. */
+  skipTemplates: string[];
+  /** Skip prompts with more obvious answers than this (keeps Niche from being easy). */
+  maxObvious: number;
   /** Template levels allowed. */
   levels: number[];
   /** Skip these categories entirely. */
@@ -51,17 +57,38 @@ interface ModeConfig {
   perCategoryCap: number;
   /** Earliest season a year/decade-specific prompt may be about. */
   minEra: number;
+  /**
+   * Bucket by RELATIVE ease inside this mode (easiest 27% = easy … hardest 15% = very hard) instead of
+   * fixed thresholds. Normal uses this: all its questions are approachable, so "very hard" just means
+   * the hardest of an easy set.
+   */
+  relativeDifficulty?: boolean;
+  /** Among good gem candidates, put ones at least this familiar first (Normal: gettable gems). */
+  preferFamiliarGem?: number;
+  /** Prompts per bucket (keep the 1 : 2 : 2 : 1 : 1 day shape). */
+  target: Record<Difficulty, number>;
 }
+
+/** Stacked or specialist templates that are too fiddly for the Normal mode. */
+const NORMAL_SKIP = [
+  'd-circuit-pair', 'd-team-circuit', 'd-two-years', 'd-letter-decade', 'd-engine-decade', 'd-engine', 'd-engine-win',
+  'd-born-like', 'd-nat-few', 'd-noneu-podium-defunct', 'd-fl-nowin', 'd-pole-nowin', 'd-circuit-decade', 'd-nat-year',
+  'c-race', 'c-engine', 'c-circuit', 'car-title', 'car-year', 'e-decade', 'g-decade', 'ci-year',
+];
 
 const MODES: Record<Mode, ModeConfig> = {
   normal: {
-    levels: [1, 2, 3], skipCategories: ['race', 'oddities', 'names'], minPool: 10, maxPool: 500, minObvious: 2,
-    minAppeal: 0.45, gemMinFamiliarity: 36, thresholds: [14, 8, 4], perTemplateCap: 20, perCategoryCap: 60, minEra: 1970,
+    levels: [1, 2, 3], skipCategories: ['race', 'oddities', 'names'], skipTemplates: NORMAL_SKIP, minPool: 10, maxPool: 500,
+    minObvious: 4, maxObvious: Infinity, minAppeal: 0.5, gemMinFamiliarity: 38, preferFamiliarGem: 48, thresholds: [16, 10, 6],
+    perTemplateCap: 28, perCategoryCap: 62, minEra: 1978, relativeDifficulty: true,
+    target: { easy: 56, medium: 112, hard: 112, veryhard: 56, wildcard: 56 },
   },
   niche: {
     // Obscure ANSWERS to questions a fan can still read: the subject must be recognisable.
-    levels: [1, 2, 3], skipCategories: [], minPool: 8, maxPool: 600, minObvious: 0,
-    minAppeal: 0.38, gemMinFamiliarity: 18, thresholds: [8, 4, 2], perTemplateCap: 22, perCategoryCap: 60, minEra: 1950,
+    levels: [1, 2, 3], skipCategories: [], skipTemplates: [], minPool: 8, maxPool: 600,
+    minObvious: 0, maxObvious: 12, minAppeal: 0.35, gemMinFamiliarity: 12, thresholds: [7, 4, 2],
+    perTemplateCap: 22, perCategoryCap: 60, minEra: 1950,
+    target: TARGET,
   },
 };
 
@@ -87,13 +114,13 @@ function eraOf(p: Record<string, string | number>): number | null {
 
 function buildPool(mode: Mode, avoid: Set<string>): DailyPoolItem[] {
   const cfg = MODES[mode];
-  const rng = rngFromString(`gridlion-daily-pool-v2-${mode}`);
+  const rng = rngFromString(`gridlion-daily-pool-v3-${mode}`);
   const difficultyOf = (obvious: number): Exclude<Difficulty, 'wildcard'> =>
     obvious >= cfg.thresholds[0] ? 'easy' : obvious >= cfg.thresholds[1] ? 'medium' : obvious >= cfg.thresholds[2] ? 'hard' : 'veryhard';
 
   const candidates: (DailyPoolItem & { _rank: number; _gems: string[] })[] = [];
   for (const t of TEMPLATES) {
-    if (!cfg.levels.includes(t.level) || cfg.skipCategories.includes(t.category)) continue;
+    if (!cfg.levels.includes(t.level) || cfg.skipCategories.includes(t.category) || cfg.skipTemplates.includes(t.id)) continue;
     for (const p of t.slots(db)) {
       const spec: PromptSpec = { t: t.id, p };
       const key = promptKey(spec);
@@ -108,15 +135,25 @@ function buildPool(mode: Mode, avoid: Set<string>): DailyPoolItem[] {
       const ents = [...rp.pool].map((id) => db.get(rp.kind, id)!);
       const ps = scorePool(ents);
       const ov = overrides.gems?.[key];
-      const gems = ov ? [{ id: ov.gem, score: 1 }] : rankGems(ents, ps, cfg.gemMinFamiliarity).slice(0, 6);
+      let gems = ov ? [{ id: ov.gem, score: 1 }] : rankGems(ents, ps, cfg.gemMinFamiliarity).slice(0, 6);
+      if (!ov && cfg.preferFamiliarGem && gems.length) {
+        const famOf = (id: string) => db.get(rp.kind, id)!.familiarity;
+        const best = gems[0].score;
+        gems = [...gems].sort((a, b) => {
+          const fa = famOf(a.id) >= cfg.preferFamiliarGem! && a.score >= best * 0.4 ? 1 : 0;
+          const fb = famOf(b.id) >= cfg.preferFamiliarGem! && b.score >= best * 0.4 ? 1 : 0;
+          return fb - fa || b.score - a.score;
+        });
+      }
       if (!gems.length) continue;
       const obvious = ents.filter((e) => e.familiarity >= OBVIOUS_FAMILIARITY).length;
       const wildcard = !!t.wildcard || t.kind !== 'driver';
       if (!wildcard && obvious < Math.max(1, cfg.minObvious)) continue; // always leave a way in
+      if (obvious > cfg.maxObvious) continue;
       const difficulty: Difficulty = wildcard ? 'wildcard' : difficultyOf(obvious);
       // Normal favours famous subjects and modern eras; Niche favours older eras and rarer gems.
       const eraBonus = era === null ? 0.5 : mode === 'normal' ? Math.min(1, (era - 1970) / 50) : Math.min(1, (2026 - era) / 60);
-      const subject = mode === 'normal' ? 0.7 * ap + 0.3 * eraBonus : 0.5 * ap + 0.5 * eraBonus;
+      const subject = mode === 'normal' ? 0.7 * ap + 0.3 * eraBonus : 0.4 * ap + 0.6 * eraBonus;
       candidates.push({
         mode, key, spec, text: rp.text, kind: rp.kind, category: t.category, difficulty, poolSize: n, obvious,
         gem: { id: gems[0].id, name: '', fact: '' }, _gems: gems.map((g) => g.id),
@@ -125,16 +162,28 @@ function buildPool(mode: Mode, avoid: Set<string>): DailyPoolItem[] {
     }
   }
 
+  if (cfg.relativeDifficulty) {
+    const driverCands = candidates.filter((c) => c.difficulty !== 'wildcard').sort((a, b) => b.obvious - a.obvious || a.key.localeCompare(b.key));
+    const n = driverCands.length;
+    driverCands.forEach((c, i) => {
+      const q = i / n;
+      c.difficulty = q < 0.27 ? 'easy' : q < 0.56 ? 'medium' : q < 0.85 ? 'hard' : 'veryhard';
+    });
+  }
+
   const out: DailyPoolItem[] = [];
   const report: Record<string, string> = {};
   const gemUse = new Map<string, number>();
   const catUse = new Map<string, number>();
-  for (const bucket of ['wildcard', 'veryhard', 'easy', 'hard', 'medium'] as Difficulty[]) {
+  // Fill the scarcest buckets (fewest candidates per slot) first, so caps don't starve them.
+  const order = (Object.keys(cfg.target) as Difficulty[]).sort((a, b) =>
+    candidates.filter((c) => c.difficulty === a).length / cfg.target[a] - candidates.filter((c) => c.difficulty === b).length / cfg.target[b]);
+  for (const bucket of order) {
     const inBucket = seededShuffle(candidates.filter((c) => c.difficulty === bucket), rng).sort((a, b) => b._rank - a._rank);
     const perTemplate = new Map<string, number>();
     const chosen: DailyPoolItem[] = [];
     for (const c of inBucket) {
-      if (chosen.length >= TARGET[bucket]) break;
+      if (chosen.length >= cfg.target[bucket]) break;
       const k = perTemplate.get(c.spec.t) ?? 0;
       if (k >= cfg.perTemplateCap) continue;
       if ((catUse.get(c.category) ?? 0) >= cfg.perCategoryCap) continue;
@@ -149,10 +198,10 @@ function buildPool(mode: Mode, avoid: Set<string>): DailyPoolItem[] {
       const { _rank, _gems, ...item } = c;
       chosen.push({ ...item, gem: { id: gemId, name: gemEnt.name, fact } });
     }
-    report[bucket] = `${chosen.length}/${TARGET[bucket]} (from ${inBucket.length} candidates, ${perTemplate.size} templates)`;
+    report[bucket] = `${chosen.length}/${cfg.target[bucket]} (from ${inBucket.length} candidates, ${perTemplate.size} templates)`;
     out.push(...chosen);
   }
-  writeFileSync(join(ROOT, `data/generated/daily-pool-${mode}.json`), JSON.stringify(out));
+  writeFileSync(join(ROOT, `data/generated/daily-pool-${mode}-v2.json`), JSON.stringify(out));
   console.log(`Daily pool (${mode}): ${out.length} prompts`, report);
   return out;
 }

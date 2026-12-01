@@ -184,8 +184,12 @@ export function resolve(input: string, index: MatcherIndex): MatchResult {
   const exactRaw = index.exact.get(q) ?? index.byCompact.get(qc);
   const exact = exactRaw && (!exactRaw.numeric || rawDigits) ? exactRaw : undefined;
   if (exact) {
+    // An exact canonical name wins ("Nelson Piquet" = Senior), but others who also go by that name
+    // (Piquet Jr., the 2024 "RB" team for "Racing Bulls") come back as alternatives, so the prompt
+    // can still accept them via the picker when only they fit.
     const ids = exact.canonicalIds.length ? exact.canonicalIds : exact.ids;
-    return { type: 'match', ids: ids.slice(), method: exact.canonical ? 'exact' : 'alias', corrected: false, key: exact.key };
+    const alts = exact.ids.filter((id) => !ids.includes(id));
+    return { type: 'match', ids: ids.slice(), method: exact.canonical ? 'exact' : 'alias', corrected: false, key: exact.key, ...(alts.length ? { alts } : {}) };
   }
   if (qTokens.length > 1) {
     const st = index.bySortedTokens.get(sortedTokens(q));

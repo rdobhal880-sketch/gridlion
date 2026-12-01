@@ -1,7 +1,7 @@
 # GRIDLION 🏁
 
-**The F1 rarity game.** Two daily Grands Prix (**Normal** for every fan, **Niche** for the anoraks), seven prompts each, the same for everyone. Keep guessing until you name a valid answer: the rarer it is, the faster you go.
-"Name a driver who raced for Ferrari": Lewis Hamilton barely moves the needle; Nicola Larini sends you flying.
+**The F1 rarity game.** Two daily Grands Prix (**Normal** for every fan, **Niche** for the anoraks), seven questions each, the same for everyone. Keep guessing until you name a correct answer: the rarer it is, the further your car goes down the road, in your team's colours, with your favourite driver reacting in the cockpit.
+"Name a driver who raced for Ferrari": Lewis Hamilton is a Tyre Blowout; Nicola Larini gets you into Q3.
 
 Unofficial fan game, not affiliated with Formula 1, the FIA or any team. F1 data: [f1db](https://github.com/f1db/f1db) (CC BY 4.0).
 
@@ -13,7 +13,8 @@ Unofficial fan game, not affiliated with Formula 1, the FIA or any team. F1 data
 |---|---|---|
 | 1 | Data pipeline · familiarity scoring · matcher · prompt engine · tests | ✅ done |
 | 2 | Daily Grand Prix (single player), animations, sound, sharing, archive | ✅ done |
-| 2.5 | Normal + Niche modes, 9 tiers, cars as answers, keep-guessing ("That's incorrect"), Krillion-style in-place reveal | ✅ done |
+| 2.5 | Normal + Niche modes, cars as answers, keep-guessing ("That's incorrect"), Krillion-style in-place reveal | ✅ done |
+| 2.6 | Answers checked on the server · five stages · race scene with your team's car · one-time garage (team + driver from the current grid) · driver cam · redesign · easier Normal pool from 1 Dec 2026 (archive frozen) | ✅ done |
 | 3 | Unlimited mode UI (generator + never-repeat engine already built and tested) | next |
 | 4 | Accounts (Supabase + Google), synced stats, themed packs, server-checked leaderboards | |
 | 5 | Multiplayer: Engine Blow Party → Head-to-Head Qualifying → Friends League | |
@@ -24,9 +25,9 @@ Unofficial fan game, not affiliated with Formula 1, the FIA or any team. F1 data
 ```bash
 npm install
 npm run dev            # http://localhost:3000
-npm test               # 309 unit tests (matcher, schedule, scoring, templates, cars, modes, data)
-npm run build          # static export → out/
-npx playwright install chromium && npm run e2e   # plays a full Daily GP in a browser (desktop + mobile)
+npm test               # 320 unit tests (matcher, schedule, archive freeze, stages, server API, templates, cars, data)
+npm run audit-answers  # every valid answer of every daily question, plus its aliases, must be accepted
+npm run build && npm run e2e   # plays a full Daily GP in a browser against `next start` (desktop + mobile)
 ```
 
 Node 20+ (22 recommended). The generated data in `data/generated/` is committed, so the game runs without fetching anything.
@@ -49,7 +50,9 @@ The brief weights familiarity 35% on Wikipedia pageviews. `npm run fetch-pagevie
 
 | File | What |
 |---|---|
-| `src/lib/game/tiers.config.ts` | Tier thresholds, km/h ranges, Purple Lap bonus, timer, Red Flag rule |
+| `src/lib/game/tiers.config.ts` | The five stages: thresholds, points, metres, colours, result-card lines, team radio; timer per mode; Red Flag rule |
+| `src/lib/teams.ts` | Team colour schemes for the cars (unknown future teams get a generated scheme) |
+| `src/lib/scene/engine.ts` | The race scene: speeds and length of each stage's run, effects |
 | `src/lib/game/familiarity.config.ts` | Familiarity blend weights |
 | `data/manual/fame.json` | Hand-rated name recognition (drivers, teams, circuits, engines, **cars**), plus **cult** answers (these trigger *Undercut Failed*) |
 | `data/manual/aliases.json` | Nicknames and extra names (Checo, Iceman, COTA…) |
@@ -76,23 +79,27 @@ normalise (accents, punctuation, filler words) → exact name/alias → initial 
 
 **Prompts** (`src/lib/game/prompts/templates.ts`): 90 templates × slots = **10,465** distinct prompts, each with 8–2,000 valid answers computed from the data. Answers can be drivers, teams, circuits, engine makers, Grands Prix or **cars** (784 models; lettered variants such as Lotus 72B/C/D/E are merged into one model). Nothing is hand-written.
 
-**Daily pools** (`scripts/build-daily-pool.ts`): two curated pools. **Normal** (~430 prompts) has famous subjects, the 1970s onwards, plenty of obvious answers and well-known gems. **Niche** (448 prompts) has recognisable questions with deep-cut answers: older eras, stacked constraints and single races, and it never repeats a Normal prompt. Each prompt has a **Purple Lap** gem chosen for rarity × fun that is still gettable, plus a fact computed from the data.
+**Daily pools** (`scripts/build-daily-pool.ts`): versioned. **v1** (`daily-pool-*-v1.json`) is frozen and serves the archive, 1–30 Nov 2026, exactly as it was played (`tests/fixtures/archive-v1.json` guards it). **v2** serves every day from 1 Dec 2026: **Normal** (356 questions) is easier, with famous subjects, the late 1970s onwards, lots of common answers and well-known gems; **Niche** (448) is harder, with older eras, stacked constraints and single races, and never repeats a Normal question. Each question has a hidden **Grand Slam** gem chosen for rarity × fun that is still gettable.
 
-**Daily schedule** (`src/lib/daily/schedule.ts`): deterministic. Seeds are `cyrb128` hashes feeding `sfc32`; `Math.random()` is never used for content. Each ~57-day epoch shuffles the buckets once and deals 7 prompts a day with 7 distinct categories and no repeats. It changes at 00:00 UTC, and the archive uses the same function with past dates.
+**Daily schedule** (`src/lib/daily/schedule.ts`): deterministic. Seeds are `cyrb128` hashes feeding `sfc32`; `Math.random()` is never used for content. Each epoch shuffles the buckets once and deals 7 questions a day with 7 distinct categories and no repeats. It changes at 00:00 UTC; `puzzleForDay` picks the pool version by date.
+
+**Security** (`src/server/game.ts`, `src/app/api/*`): the F1 database, the pools, the gems and the matcher run only on the server. The browser gets question text (`GET /api/puzzle`) and a verdict for each guess (`POST /api/answer`: stage, points, metres, the name it matched), never the answer list or a rarity figure. The server clock decides what "today" is, so future days can't be fetched. Requests are validated and rate-limited per IP (in memory; swap in Redis/Upstash for a hard limit across instances). The "Which one?" picker lists every namesake, not only the ones that fit. The name preview (`GET /api/recognise`) only says which name it recognises. The per-question timer still runs in the browser.
+
+**Race scene** (`src/lib/scene/`): one canvas behind every screen, a side-on tracking shot at a twilight circuit with parallax layers (skyline, floodlights, grandstand, catch fence and boards, track, kerbs), pre-rendered tiles with real motion-blurred copies, camera shake and zoom, sparks, smoke, debris, confetti and fireworks. Each stage has its own run: a blowout (tyre bursts, smoke, limp), Q2 and Q3 runs, the win (finish line, flag, fireworks, arm out of the cockpit), and the Grand Slam (DRS open, purple light trail, the lot). Reduced motion shows a still scene. The cars are drawn from simple shapes in plain team colours, with no real liveries or logos.
+
+**Garage** (`GET /api/grid`): the current grid is everyone who started the most recent race in the data, with the team they drove for there, so it follows driver changes and new seasons on its own. Players choose once, before their first race (changeable in Settings). The driver cam is a stylised helmet whose LED visor shows the driver's reaction; the race engineer's radio does the talking, so no words are put in real drivers' mouths.
 
 **Unlimited** (`src/lib/unlimited/generator.ts`): templates × slots with a persisted set of seen-prompt hashes. Tested for 500 prompts in a row with zero repeats. It ramps from broad templates (prompts 1–5) to stacked ones (15+).
 
 ## Decisions made without asking (change any of them)
 
-- **Timer**: 25 s per daily prompt (as Krillion does). Time in the picker doesn't count, and a reload doesn't reset the clock.
-- **Keep guessing**: any wrong answer (a real name that doesn't fit, or a name we don't know) shows "That's incorrect" and you keep trying until the 25 seconds run out. Your first correct answer scores, and wrong guesses are counted but cost nothing. Running out of time scores 0.
-- **Nine tiers**: Grandstand, Fan Zone, Midfield, Points Finish, Podium, Front Row, Pole Position, Parc Fermé, Backmarker Legend (+ the Purple Lap).
+- **Timer**: 30 s per question in Normal, 25 s in Niche. Time in the picker doesn't count, and a reload doesn't reset the clock.
+- **Keep guessing**: any wrong answer shows "That's incorrect" and you keep trying until the clock runs out. Your first correct answer scores. Running out of time is "Stalled" (0).
+- **Five stages**: Tyre Blowout (10 pts, 100 m), Eliminated in Q2 (25, 400 m), Qualified for Q3 (50, 800 m), Race Winner (100, 1.5 km), Grand Slam (250, 3 km, the hidden gem). Results saved under the old tiers are mapped onto these.
 - **Red Flag** rule on: reusing an answer you already scored today asks you for a different one.
-- **Purple Lap** = 250 + 50 bonus = 300 km/h.
-- **Single-player is client-side** for now (works offline, no account needed). Server-checked answers for ranked leaderboards arrive with accounts in stage 4.
 - **Planned for multiplayer: PartyKit (Cloudflare)**. The Engine Blow Party fuse has to run on the server, so each room needs a process that stays alive. Vercel functions can't hold WebSockets, and Supabase Realtime relays messages but can't run a timer.
-- **Animation**: Motion (Framer Motion) for the interface, since it's declarative and has spring physics. Confetti and smoke use a pooled `<canvas>` particle system instead of PixiJS, which keeps the bundle small. Only `transform` and `opacity` are animated, and there's a reduced-motion mode.
-- **Fonts** (Titillium Web, Barlow Condensed, JetBrains Mono) are self-hosted via @fontsource: no third-party requests, and they work offline.
+- **Animation**: Motion (Framer Motion) for the interface; a hand-written 2D canvas engine for the race scene (no game library, so the bundle stays small).
+- **Fonts** (Titillium Web, Barlow Condensed) are self-hosted via @fontsource: no third-party requests.
 - **Indianapolis 500** rounds (1950–60) count, because they're official World Championship races. Indy-only drivers get low familiarity and are never chosen as gems.
 
 ## Project layout
@@ -100,23 +107,25 @@ normalise (accents, punctuation, filler words) → exact name/alias → initial 
 ```
 data/generated/      built JSON (committed): drivers, constructors, circuits, engines, GPs, races, daily pool
 data/manual/         hand-curated inputs (aliases, fame, denylist, display names)
-scripts/             build-data, build-daily-pool, validate-data, fetch-f1db, fetch-pageviews, serve-static
-src/lib/data/        types, F1DB class, loaders, validation
+scripts/             build-data, build-daily-pool, validate-data, audit-answers, fetch-f1db, fetch-pageviews
+src/server/          the server-only game (answers live here) + HTTP helpers
+src/app/api/         puzzle · answer · recognise · grid
+src/lib/data/        types, F1DB class, Node loader, validation
+src/lib/scene/       race scene engine + car drawing
 src/lib/matcher/     normalise, distances, phonetics, resolve
 src/lib/game/        tiers.config, familiarity.config, scoring, evaluate, facts, prompt templates
 src/lib/daily/       deterministic schedule
 src/lib/unlimited/   procedural generator
-src/lib/client/      storage, settings, audio synth, progress & stats, sharing
-src/components/      App shell, Menu, DailyGame, StartLights, PromptCard, TierReveal, Speedometer, …
+src/lib/client/      API calls, garage, scene controller, storage, settings, audio synth, progress & stats, sharing
+src/components/      App shell, RaceScene, Menu, GarageSetup, DailyGame, Hud, PromptCard, StageCard, DriverCam, Results, …
 tests/               Vitest      ·      e2e/   Playwright
 ```
 
 ## Deploy
 
-**Vercel**: import the repo; the framework preset is Next.js and the output is static (`output: 'export'`). No environment variables are needed yet.
-**Any static host**: `npm run build` and upload `out/`. Use `npm run build:static` for relative asset paths (hosting under a sub-path), or `npm run pack:artifact` for hosts that reserve `_`-prefixed names (renames `_next/` → `assets/` into `dist-artifact/`).
+**Vercel**: import the repo; the framework preset is Next.js. The game needs its API routes, so it is no longer a static export. No environment variables are needed yet.
 **Supabase** (stage 4): see `.env.example`.
 
 ## Credits
 
-F1 data © the f1db contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Game concept inspired by [Krillion](https://krillion.io). No official logos, liveries or driver photos are used; the car is drawn in SVG.
+F1 data © the f1db contributors, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Game concept inspired by [Krillion](https://krillion.io). No official logos, liveries or driver photos are used; the cars wear plain team colours and are drawn from simple shapes.

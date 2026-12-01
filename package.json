@@ -16,20 +16,17 @@
     "build-daily": "tsx scripts/build-daily-pool.ts",
     "validate-data": "tsx scripts/validate-data.ts",
     "update-data": "npm run fetch-f1db && npm run build-data && npm run build-daily && npm run validate-data",
-    "predev": "node scripts/copy-data.mjs",
-    "prebuild": "node scripts/copy-data.mjs",
-    "build:static": "node scripts/copy-data.mjs && STATIC_RELATIVE=1 next build && node scripts/fix-relative-css.mjs",
-    "pack:artifact": "npm run build:static && node scripts/pack-artifact.mjs"
+    "audit-answers": "tsx scripts/audit-answers.ts --aliases --strict"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.0",
-    "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/titillium-web": "^5.3.0",
     "double-metaphone": "^2.0.1",
     "motion": "^14.14.0",
     "next": "^15.5.29",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "server-only": "^0.0.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
