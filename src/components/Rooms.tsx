@@ -7,7 +7,7 @@ import { ApiError, roomGet, roomPost, type PublicRoom, type RoomAnswer, type Roo
 import { fmtKm, playerId } from '@/lib/client/progress';
 import { sfx, unlockAudio, vibrate } from '@/lib/client/audio';
 import { useReducedMotion, useSettings } from '@/lib/client/settings';
-import { useGarage } from '@/lib/client/garage';
+import { garageSkin, useGarage } from '@/lib/client/garage';
 import { scene } from '@/lib/client/scene';
 import { liveryFor } from '@/lib/teams';
 import { useTrack } from '@/lib/client/track';
@@ -66,7 +66,7 @@ function Entry({ saved, joinCode, reduced, onJoined, onExit }: {
   const [code, setCode] = useState(joinCode ?? '');
   const [busy, setBusy] = useState<'host' | 'join' | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const me = () => ({ pid: playerId(), name: name.trim(), driverId: garage.driverId, teamId: garage.teamId });
+  const me = () => ({ pid: playerId(), name: name.trim(), driverId: garage.driverId, teamId: garage.teamId, skin: garageSkin(garage) });
 
   const host = async () => {
     unlockAudio(); setBusy('host'); setErr(null);
@@ -330,7 +330,7 @@ function Choice<T extends string | number>({ label, value, options, disabled, on
 }
 
 function Avatar({ p, mood, reduced, era, size }: { p: Player; mood: CamMood; reduced: boolean; era: Era; size?: number }) {
-  return <DriverCam mood={mood} livery={liveryFor(p.driver.kit)} number={String(p.driver.number ?? '')} name={p.driver.last} nat={p.driver.nat} reduced={reduced} era={era} size={size} />;
+  return <DriverCam mood={mood} livery={liveryFor(p.driver.kit)} number={String(p.driver.number ?? '')} name={p.driver.last} nat={p.driver.nat} skin={p.driver.skin} reduced={reduced} era={era} size={size} />;
 }
 
 // ------------------------------------------------------------------ the race

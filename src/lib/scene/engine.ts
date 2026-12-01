@@ -170,6 +170,7 @@ export class RaceSceneEngine {
 
   private livery: Livery;
   private kit: Livery | null = null;
+  private skin: string | undefined;
   private number: string;
   private reduced: boolean;
   private look: TrackLook = DEFAULT_LOOK;
@@ -245,7 +246,7 @@ export class RaceSceneEngine {
   }
 
   // ---------------------------------------------------------------- public API
-  setLivery(livery: Livery, number: string, kit?: Livery) { this.livery = livery; this.number = number; this.kit = kit ?? null; this.dirty = true; }
+  setLivery(livery: Livery, number: string, kit?: Livery, skin?: string) { this.livery = livery; this.number = number; this.kit = kit ?? null; this.skin = skin; this.dirty = true; }
   setReduced(reduced: boolean) { this.reduced = reduced; this.dirty = true; }
   setOdometer(m: number) { this.odometer = m; }
   /** Switch circuit: scenery, time of day, and the era's car. */
@@ -1684,7 +1685,7 @@ export class RaceSceneEngine {
     g.rotate(this.pitch + wob + nose);
     g.translate(-(x0 + d.rear.x * s), -this.carGround);
     g.translate(x0, y0 + (this.flat ? d.rear.r * s * 0.12 : 0));
-    d.draw(g, s, this.livery, this.number, { drs: this.drs, noDriver: !!this.ejected, helmet: this.kit ?? undefined });
+    d.draw(g, s, this.livery, this.number, { drs: this.drs, noDriver: !!this.ejected, helmet: this.kit ?? undefined, skin: this.skin });
     if (this.era === 'modern' && (this.v < 20 || this.redFlag > 0) && !reflection && Math.sin(this.time * 14) > 0) {
       g.globalCompositeOperation = 'lighter';
       const gl = g.createRadialGradient(62 * s, 168 * s, 0, 62 * s, 168 * s, 26 * s);
@@ -1733,7 +1734,7 @@ export class RaceSceneEngine {
     g.fillStyle = 'rgba(0,0,0,0.35)';
     const hgt = Math.max(0, this.carGround - e.y);
     g.beginPath(); g.ellipse(e.x, this.carGround + 2, this.carLen * 0.08 * (1 - Math.min(0.7, hgt / this.carLen)), this.carLen * 0.015, 0, 0, Math.PI * 2); g.fill();
-    drawDriverFigure(g, e.x, e.y, s * 1.35, e.rot, this.kit ?? this.livery, this.era, pose, e.t);
+    drawDriverFigure(g, e.x, e.y, s * 1.35, e.rot, this.kit ?? this.livery, this.era, pose, e.t, this.skin);
     if (e.state !== 'air') {
       const hx = e.x, hy = e.y - 104 * s * 1.35;
       for (let k = 0; k < 3; k++) {

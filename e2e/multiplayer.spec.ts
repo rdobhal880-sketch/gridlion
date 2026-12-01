@@ -80,6 +80,7 @@ test('Unlimited: an access code unlocks endless Normal or Niche questions', asyn
 
   // Reloading keeps the pass and carries on the same run (no repeats).
   await page.reload();
+  await expect(page.getByText(/Pass active until/)).toBeVisible({ timeout: 10_000 });
   await page.getByRole('button', { name: /Niche/ }).click();
   await expect(page.getByLabel('Your answer')).toBeVisible({ timeout: 20_000 });
   expect((await page.getByRole('heading', { level: 1 }).textContent())!.trim()).not.toBe(first);

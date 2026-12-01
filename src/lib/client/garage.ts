@@ -5,6 +5,7 @@
  */
 import { create } from 'zustand';
 import { readJSON, writeJSON } from './storage';
+import { skinFor } from '../skin';
 
 export interface Garage {
   teamId: string;
@@ -18,6 +19,8 @@ export interface Garage {
   /** The team the driver races for (their kit colours), and their nationality (flag patch). */
   driverTeamId?: string;
   nat?: string;
+  /** Skin tone of the pixel driver (index into SKIN_TONES); defaults to the driver's own. */
+  skin?: number;
   /** Season of the grid it was picked from. */
   season: number;
 }
@@ -48,5 +51,8 @@ export const useGarage = create<GarageStore>((set, get) => ({
 /** Number painted on the car: the driver's race number, else their initials. */
 /** The driver's kit colours: their own team, falling back to the chosen car's team. */
 export const kitTeam = (g: Garage | null) => g?.driverTeamId ?? g?.teamId ?? null;
+
+/** The pixel driver's skin tone: the player's choice, else the driver's own. */
+export const garageSkin = (g: Garage | null) => skinFor(g?.driverId, g?.skin);
 
 export const carNumber = (g: Garage | null) => (g?.number != null ? String(g.number) : g?.code?.slice(0, 3) ?? '1');

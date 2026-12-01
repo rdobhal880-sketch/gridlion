@@ -7,6 +7,7 @@ import { useGarage, type Garage } from '@/lib/client/garage';
 import { liveryFor } from '@/lib/teams';
 import CarPreview from './CarPreview';
 import DriverCam from './DriverCam';
+import { SKIN_TONES, defaultSkin } from '@/lib/skin';
 
 /**
  * One-time garage setup: pick a team (your car) and a driver (in your cockpit), from the current
@@ -20,6 +21,9 @@ export default function GarageSetup({ onDone, onCancel, reduced, editing = false
   const [step, setStep] = useState<'team' | 'driver'>('team');
   const [teamId, setTeamId] = useState<string | null>(current?.teamId ?? null);
   const [driverId, setDriverId] = useState<string | null>(current?.driverId ?? null);
+  // Skin tone follows the driver you pick (their own), and can be changed.
+  const [skin, setSkin] = useState<number>(current?.skin ?? defaultSkin(current?.driverId));
+  const pickDriver = (id: string) => { setDriverId(id); setSkin(defaultSkin(id)); };
 
   const load = () => { setError(null); fetchGrid().then(setGrid).catch((e: Error) => setError(e.message)); };
   useEffect(load, []);
@@ -42,7 +46,7 @@ export default function GarageSetup({ onDone, onCancel, reduced, editing = false
     if (!grid || !team || !driver) return;
     const g: Garage = {
       teamId: team.id, teamName: team.name, driverId: driver.id, driverName: driver.name, driverFirst: driver.first, driverLast: driver.last,
-      number: driver.number, code: driver.code, driverTeamId: driver.teamId, nat: driver.nat, season: grid.season,
+      number: driver.number, code: driver.code, driverTeamId: driver.teamId, nat: driver.nat, skin, season: grid.season,
     };
     save(g);
     onDone();
@@ -104,7 +108,7 @@ export default function GarageSetup({ onDone, onCancel, reduced, editing = false
                   const on = d.id === driverId;
                   return (
                     <li key={d.id}>
-                      <button onClick={() => setDriverId(d.id)} aria-pressed={on}
+                      <button onClick={() => pickDriver(d.id)} aria-pressed={on}
                         className={`glass flex w-full items-center gap-3 !rounded-xl p-2.5 text-left transition ${on ? '' : 'hover:bg-white/5'}`}
                         style={on ? { boxShadow: `0 0 0 2px ${lv.primary}` } : undefined}>
                         <span className="cond w-10 flex-none text-center text-3xl font-extrabold italic leading-none" style={{ color: lv.primary === '#26272b' || lv.primary === '#141414' || lv.primary === '#1e2a5a' ? lv.accent : lv.primary }}>{d.number ?? '–'}</span>
@@ -121,8 +125,9 @@ export default function GarageSetup({ onDone, onCancel, reduced, editing = false
               <aside className="glass sticky top-6 hidden h-fit flex-col items-center gap-3 p-4 md:flex" aria-live="polite">
                 {driver && team ? (
                   <>
-                    <DriverCam mood="pleased" livery={liveryFor(driver.teamId)} number={String(driver.number ?? '')} name={driver.last} nat={driver.nat} reduced={reduced} size={150} />
+                    <DriverCam mood="pleased" livery={liveryFor(driver.teamId)} number={String(driver.number ?? '')} name={driver.last} nat={driver.nat} reduced={reduced} size={150} skin={skin} />
                     <p className="text-center text-sm text-mute">{driver.name}, driving your {team.name}</p>
+                    <SkinPicker value={skin} onChange={setSkin} />
                   </>
                 ) : <p className="py-10 text-center text-mute">Pick a driver</p>}
               </aside>
@@ -130,6 +135,12 @@ export default function GarageSetup({ onDone, onCancel, reduced, editing = false
           )}
         </AnimatePresence>
 
+        {grid && step === 'driver' && driver && (
+          <div className="glass mt-4 flex items-center gap-3 p-3 md:hidden">
+            <div className="w-16 flex-none"><DriverCam mood="pleased" livery={liveryFor(driver.teamId)} number={String(driver.number ?? '')} name={driver.last} nat={driver.nat} reduced={reduced} skin={skin} /></div>
+            <SkinPicker value={skin} onChange={setSkin} />
+          </div>
+        )}
         {grid && (
           <div className="sticky bottom-0 -mx-4 mt-6 flex items-center justify-between gap-3 bg-gradient-to-t from-[#0d0b26] via-[#0d0b26]/90 to-transparent px-4 pb-4 pt-8">
             {step === 'driver' ? <button className="btn btn-ghost" onClick={() => setStep('team')}>Back</button> : <span />}
@@ -142,5 +153,20 @@ export default function GarageSetup({ onDone, onCancel, reduced, editing = false
       </div>
     </div>,
     document.body,
+  );
+}
+
+function SkinPicker({ value, onChange }: { value: number; onChange: (n: number) => void }) {
+  return (
+    <div>
+      <p className="cond mb-1 text-sm font-semibold text-mute">Skin tone</p>
+      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Skin tone">
+        {SKIN_TONES.map((t, i) => (
+          <button key={t.name} role="radio" aria-checked={i === value} aria-label={t.name} title={t.name} onClick={() => onChange(i)}
+            className={`h-8 w-8 rounded-full ring-offset-2 ring-offset-[#1e1b46] transition ${i === value ? 'ring-2 ring-white' : 'ring-1 ring-white/20 hover:ring-white/60'}`}
+            style={{ background: `linear-gradient(135deg, ${t.light}, ${t.base} 55%, ${t.shade})` }} />
+        ))}
+      </div>
+    </div>
   );
 }

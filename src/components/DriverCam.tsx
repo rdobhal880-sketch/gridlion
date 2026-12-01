@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Emotion } from '@/lib/game/tiers.config';
 import type { Livery } from '@/lib/teams';
 import type { Era } from '@/lib/scene/looks';
+import { SKIN_TONES, type SkinTone } from '@/lib/skin';
 
 export type CamMood = Emotion | 'focused' | 'nervous';
 
@@ -59,7 +60,7 @@ const FLAGS: Record<string, string[]> = {
 interface Kit { suit: string; suitShade: string; panel: string; accent: string; helmet: string; helmetShade: string; helmetHi: string; glove: string; gloveShade: string }
 interface Run { color: string; x: number; y: number; w: number; o?: number }
 
-function build(mood: CamMood, era: Era, f: number, kit: Kit, number: string, nat: string | undefined, glow: string): Run[] {
+function build(mood: CamMood, era: Era, f: number, kit: Kit, number: string, nat: string | undefined, glow: string, skin: SkinTone): Run[] {
   const g: Grid = Array.from({ length: GH }, () => Array<string | null>(GW).fill(null));
   const bg: Grid = Array.from({ length: GH }, () => Array<string | null>(GW).fill(null));
   const OUT = '#07061a';
@@ -135,6 +136,8 @@ function build(mood: CamMood, era: Era, f: number, kit: Kit, number: string, nat
     if (era === '60s') rect(hx(19), hy(9), 2, 6, kit.helmet);
     rect(hx(10), hy(18), 20, 2, '#2b2b2b');
     for (const lx of [13, 22]) { rect(hx(lx), hy(17), 6, 5, OUT); rect(hx(lx + 1), hy(18), 4, 3, '#cfe9f5'); }
+    // face between the goggles and the scarf
+    for (let x = 12; x <= 27; x++) for (const y of [22, 23]) set(hx(x), hy(y), x >= 25 ? skin.shade : skin.base);
     rect(hx(12), hy(24), 16, 6, '#f7f3e8');
     rect(hx(12), hy(24), 16, 1, OUT);
     rect(hx(14), hy(26), 12, 1, '#d9d1bf');
@@ -147,7 +150,9 @@ function build(mood: CamMood, era: Era, f: number, kit: Kit, number: string, nat
     for (let y = oy0 - 1; y <= oy1 + 1; y++) for (let x = ox0 - 1; x <= ox1 + 1; x++) {
       if ((y === oy0 - 1 || y === oy1 + 1) && (x === ox0 - 1 || x === ox1 + 1)) continue;
       const rim = y === oy0 - 1 || y === oy1 + 1 || x === ox0 - 1 || x === ox1 + 1;
-      set(hx(x), hy(y), rim ? OUT : '#e9e6f2');
+      // visor up: the driver's face, with the fireproof balaclava over the nose and mouth
+      const fill = y >= oy1 - 1 ? (y === oy1 - 1 ? '#3a3748' : '#2b2838') : x >= ox1 - 1 ? skin.shade : x === ox0 && y === oy0 ? skin.light : skin.base;
+      set(hx(x), hy(y), rim ? OUT : fill);
     }
     for (let x = 6; x < 34; x++) for (const y of [27, 28]) if (inHelmet(x, y) && inHelmet(x - 1, y) && inHelmet(x + 1, y)) set(hx(x), hy(y), kit.panel);
   }
@@ -156,13 +161,18 @@ function build(mood: CamMood, era: Era, f: number, kit: Kit, number: string, nat
   const INK = '#17152e';
   const eyeY = 19;
   const L = 14, R = 23;
-  const eye = (x0: number, rows: string[]) => pattern(hx(x0), hy(eyeY), rows, { e: INK, w: '#ffffff', Y: '#ffd60a' });
+  // On darker skin, open eyes get whites at the sides so they still read.
+  const dark = lum(skin.base) < 0.5;
+  const eye = (x0: number, rows: string[], open = false) => {
+    if (open && dark && !old) rows.forEach((row, dy) => { if (/[ew]/.test(row)) { set(hx(x0 - 1), hy(eyeY + dy), '#efe6dc'); set(hx(x0 + row.length), hy(eyeY + dy), '#efe6dc'); } });
+    pattern(hx(x0), hy(eyeY), rows, { e: INK, w: '#ffffff', Y: '#ffd60a' });
+  };
   const brow = (pts: P[]) => pts.forEach(([x, y]) => set(hx(x), hy(y - (old ? 2 : 0)), old ? '#3a2a1a' : INK));
   const OPEN = f % 12 === 11 ? ['..', '..', 'ee'] : ['we', 'ee', 'ee'];
   switch (mood) {
     case 'gutted':
       brow([[14, 18], [15, 18], [16, 17], [25, 18], [24, 18], [23, 17]]);
-      eye(L, ['...', 'eee', 'e.e']); eye(R, ['...', 'eee', 'e.e']);
+      eye(L, ['...', 'eee', 'e.e'], true); eye(R, ['...', 'eee', 'e.e'], true);
       set(26, 23 + bob + (f % 3) * 2, '#7dd3fc'); set(26, 24 + bob + (f % 3) * 2, '#7dd3fc');
       break;
     case 'meh':
@@ -175,7 +185,7 @@ function build(mood: CamMood, era: Era, f: number, kit: Kit, number: string, nat
       break;
     case 'ecstatic':
       brow([[14, 17], [15, 17], [16, 17], [23, 17], [24, 17], [25, 17]]);
-      eye(L, ['wee', 'eee', 'eee']); eye(R, ['wee', 'eee', 'eee']);
+      eye(L, ['wee', 'eee', 'eee'], true); eye(R, ['wee', 'eee', 'eee'], true);
       break;
     case 'legendary':
       brow([[14, 17], [15, 17], [16, 17], [23, 17], [24, 17], [25, 17]]);
@@ -187,18 +197,18 @@ function build(mood: CamMood, era: Era, f: number, kit: Kit, number: string, nat
       break;
     case 'dazed':
       brow([[14, 17], [15, 17], [16, 18], [23, 18], [24, 18], [25, 17]]);
-      eye(L, f % 2 ? ['e.e', '.e.', 'e.e'] : ['eee', 'e.e', 'eee']); eye(R, f % 2 ? ['eee', 'e.e', 'eee'] : ['e.e', '.e.', 'e.e']);
+      eye(L, f % 2 ? ['e.e', '.e.', 'e.e'] : ['eee', 'e.e', 'eee'], true); eye(R, f % 2 ? ['eee', 'e.e', 'eee'] : ['e.e', '.e.', 'e.e'], true);
       break;
     case 'nervous': {
       brow([[14, 18], [15, 18], [16, 17], [25, 18], [24, 18], [23, 17]]);
       const dx = f % 2;
-      eye(L + dx, OPEN); eye(R + dx, OPEN);
+      eye(L + dx, OPEN, true); eye(R + dx, OPEN, true);
       set(31, 13 + (f % 3), '#7dd3fc'); set(31, 14 + (f % 3), '#7dd3fc');
       break;
     }
     default:
       brow([[14, 17], [15, 17], [16, 18], [25, 17], [24, 17], [23, 18]]);
-      eye(L + 1, OPEN); eye(R, OPEN);
+      eye(L + 1, OPEN, true); eye(R, OPEN, true);
   }
 
   // ---------------------------------------------------------- arms and gloves
@@ -277,8 +287,10 @@ function build(mood: CamMood, era: Era, f: number, kit: Kit, number: string, nat
  * flag, the helmet of the track's era, and a reaction to every answer.
  * `livery` is the DRIVER'S team colours (not necessarily the car's).
  */
-export default function DriverCam({ mood, livery, number, name, reduced, size, era = 'modern', nat }: {
+export default function DriverCam({ mood, livery, number, name, reduced, size, era = 'modern', nat, skin = 0 }: {
   mood: CamMood; livery: Livery; number: string; name: string; reduced: boolean; size?: number; era?: Era; nat?: string;
+  /** Index into SKIN_TONES. */
+  skin?: number;
 }) {
   const [f, setF] = useState(0);
   useEffect(() => {
@@ -292,7 +304,8 @@ export default function DriverCam({ mood, livery, number, name, reduced, size, e
     helmet: livery.primary, helmetShade: shade(livery.primary, -0.3), helmetHi: shade(livery.primary, 0.35), glove: livery.accent, gloveShade: shade(livery.accent, -0.35),
   }), [livery]);
   const frame = reduced ? 0 : f;
-  const runs = useMemo(() => build(mood, era, frame, kit, number, nat, glow), [mood, era, frame, kit, number, nat, glow]);
+  const tone = SKIN_TONES[skin] ?? SKIN_TONES[0];
+  const runs = useMemo(() => build(mood, era, frame, kit, number, nat, glow, tone), [mood, era, frame, kit, number, nat, glow, tone]);
   return (
     <figure className="m-0 flex flex-col items-center" aria-label={`${name}, ${mood}`}>
       <div className={size ? 'relative' : 'relative w-full'} style={size ? { width: size } : undefined}>

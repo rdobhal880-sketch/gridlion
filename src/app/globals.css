@@ -87,3 +87,17 @@ body {
 .reduce-motion .shake, .reduce-motion .radio-bar { animation: none !important; }
 
 input.answer::placeholder { color: rgb(var(--mute)); opacity: 0.85; }
+
+/*
+ * Text that sits straight on the circuit (not on glass) must stay readable on every track,
+ * including bright daytime ones: a soft dark outline, brighter secondary text, and ghost buttons
+ * on a tinted base. Inside glass panels nothing changes.
+ */
+.on-scene { text-shadow: 0 1px 2px rgb(8 6 28 / 0.9), 0 0 16px rgb(8 6 28 / 0.6); }
+.on-scene .text-mute { color: rgb(var(--ink) / 0.9); }
+.on-scene .btn-ghost { background: rgb(var(--glass) / 0.6); border-color: rgb(var(--ink) / 0.2); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+.on-scene .glass, .on-scene .panel, .on-scene .btn, .on-scene input, .on-scene [role="dialog"] { text-shadow: none; }
+.on-scene .glass .text-mute, .on-scene .panel .text-mute, .on-scene [role="dialog"] .text-mute { color: rgb(var(--mute)); }
+.on-scene .glass .btn-ghost, .on-scene [role="dialog"] .btn-ghost { background: rgb(var(--ink) / 0.08); border-color: rgb(var(--ink) / 0.14); -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* A small tinted plate for short lines of text over the circuit. */
+.scene-plate { background: rgb(var(--glass) / 0.62); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); border-radius: 12px; }

@@ -2,7 +2,8 @@
 import { useEffect, useRef } from 'react';
 import { RaceSceneEngine } from '@/lib/scene/engine';
 import { scene } from '@/lib/client/scene';
-import { carNumber, kitTeam, useGarage } from '@/lib/client/garage';
+import { carNumber, garageSkin, kitTeam, useGarage } from '@/lib/client/garage';
+import { SKIN_TONES } from '@/lib/skin';
 import { liveryFor } from '@/lib/teams';
 import { useReducedMotion, useSettings } from '@/lib/client/settings';
 import { sfx, vibrate } from '@/lib/client/audio';
@@ -40,7 +41,7 @@ export default function RaceScene() {
   }, []);
 
   useEffect(() => {
-    engineRef.current?.setLivery(garage ? liveryFor(garage.teamId) : SHOW_CAR, garage ? carNumber(garage) : '1', garage ? liveryFor(kitTeam(garage)) : undefined);
+    engineRef.current?.setLivery(garage ? liveryFor(garage.teamId) : SHOW_CAR, garage ? carNumber(garage) : '1', garage ? liveryFor(kitTeam(garage)) : undefined, garage ? SKIN_TONES[garageSkin(garage)].base : undefined);
   }, [garage]);
   useEffect(() => { engineRef.current?.setTrack(track.look, track.era); }, [track]);
   useEffect(() => { engineRef.current?.setReduced(reduced); }, [reduced]);

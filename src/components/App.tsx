@@ -81,7 +81,7 @@ export default function App() {
     <div className="relative min-h-screen" onPointerDown={unlockAudio} onKeyDown={unlockAudio}>
       <RaceScene />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-full focus:bg-ink focus:px-4 focus:py-2 focus:text-bg">Skip to the game</a>
-      <header className="relative z-30">
+      <header className="on-scene relative z-30">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4">
           <button onClick={() => go('')} className={`text-2xl font-black italic tracking-tight transition-opacity ${route === 'menu' ? 'pointer-events-none opacity-0' : ''}`} aria-label="GRIDLION menu" tabIndex={route === 'menu' ? -1 : 0}>GRIDLION</button>
           <div className="flex items-center gap-1.5">
@@ -93,7 +93,7 @@ export default function App() {
         </div>
       </header>
 
-      <main id="main" className="relative z-10">
+      <main id="main" className="on-scene relative z-10">
         <AnimatePresence mode="wait">
           <motion.div key={`${route}-${archiveDate ?? ''}-${roomCode ?? ''}-${route === 'room' || route === 'unlimited' ? 0 : dayKey}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
             {(route === 'menu' || !known) && <Menu go={go} onHowTo={() => setHowTo(true)} onGarage={() => setGarageOpen(true)} />}

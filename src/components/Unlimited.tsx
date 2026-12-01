@@ -8,7 +8,7 @@ import { fmtKm, playerId, type AnswerRecord } from '@/lib/client/progress';
 import { fmtUntil, usePass, type StoredPass } from '@/lib/client/pass';
 import { sfx, unlockAudio, vibrate } from '@/lib/client/audio';
 import { useReducedMotion, useSettings } from '@/lib/client/settings';
-import { carNumber, kitTeam, useGarage } from '@/lib/client/garage';
+import { carNumber, garageSkin, kitTeam, useGarage } from '@/lib/client/garage';
 import { scene } from '@/lib/client/scene';
 import { liveryFor } from '@/lib/teams';
 import { useTrack } from '@/lib/client/track';
@@ -419,7 +419,7 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
       </div>
       {garage && (phase === 'prompt' || phase === 'run') && (
         <div className="pointer-events-none fixed bottom-3 left-2 z-20 w-[78px] sm:bottom-5 sm:left-5 sm:w-[124px]">
-          <DriverCam mood={mood} livery={liveryFor(kitTeam(garage))} number={carNumber(garage)} name={garage.driverLast} nat={garage.nat} reduced={reduced} era={era} />
+          <DriverCam mood={mood} livery={liveryFor(kitTeam(garage))} number={carNumber(garage)} name={garage.driverLast} nat={garage.nat} skin={garageSkin(garage)} reduced={reduced} era={era} />
         </div>
       )}
     </div>

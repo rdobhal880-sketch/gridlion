@@ -96,7 +96,7 @@ export default function Menu({ go, onHowTo, onGarage }: { go: (hash: string) => 
           </motion.h1>
           <motion.div aria-hidden="true" className="kerb mt-3 h-2.5 w-[min(100%,30rem)] origin-left rounded-sm" initial={reduced ? false : { scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ delay: 0.25, duration: 0.6, ease: [0.2, 0.8, 0.2, 1] }} />
           <p className="mt-5 max-w-md text-xl leading-snug">Seven F1 questions a day. The rarer your answer, the further your car goes.</p>
-          <p className="cond mt-2 text-lg text-mute">Grand Prix {gp ?? '…'} · <Countdown prefix="new questions in" /></p>
+          <p className="cond scene-plate mt-2 inline-block px-3 py-1 text-lg text-mute">Grand Prix {gp ?? '…'} · <Countdown prefix="new questions in" /></p>
           {garage && (
             <button onClick={onGarage} className="mt-4 inline-flex items-center gap-2 rounded-full bg-[#0d0b26]/50 py-1.5 pl-2 pr-4 text-sm ring-1 ring-white/10 transition hover:bg-[#0d0b26]/70" aria-label={`Your garage: ${garage.driverName}, ${garage.teamName}. Change`}>
               <span className="h-5 w-1.5 rounded-sm" style={{ background: liveryFor(garage.teamId).primary }} />
@@ -124,7 +124,7 @@ export default function Menu({ go, onHowTo, onGarage }: { go: (hash: string) => 
         </div>
       </div>
 
-      <footer className="mt-6 max-w-2xl text-sm text-mute">
+      <footer className="scene-plate mt-6 max-w-2xl px-4 py-3 text-sm text-mute">
         <p>Coming later: {SOON.join(', ')}.</p>
         <p className="mt-1">Unofficial fan game, not affiliated with Formula 1, the FIA or any team. Data: <a className="underline" href="https://github.com/f1db/f1db">f1db</a> (CC BY 4.0).</p>
       </footer>

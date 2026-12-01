@@ -21,6 +21,7 @@ import { stageOf, type TierId } from '@/lib/game/tiers.config';
 import { currentGrid, GameError, isPlayerId, passSecret, toPublicOutcome, type PublicOutcome } from './game';
 import { catalogueContext, gem, question, roomQuestions } from './catalogue';
 import { store, storeReady } from './store';
+import { isSkin, skinFor } from '@/lib/skin';
 
 export const MAX_PLAYERS = 8;
 export const SECONDS_OPTIONS = [10, 15, 20, 30, 45, 60] as const;
@@ -34,7 +35,7 @@ const TTL = 6 * 3600;
 export const UNIQUE_BONUS = 10;
 
 export interface RoomSettings { seconds: number; count: number; mode: Mode; visibility: 'private' | 'public' }
-export interface RoomDriver { id: string; last: string; number: number | null; code: string | null; nat: string; kit: string; car: string }
+export interface RoomDriver { id: string; last: string; number: number | null; code: string | null; nat: string; kit: string; car: string; skin: number }
 export interface RoomPlayer { pid: string; name: string; driver: RoomDriver; joinedAt: number }
 interface Room {
   code: string; created: number; host: string; status: 'lobby' | 'racing'; round: number;
@@ -70,11 +71,11 @@ export function cleanName(raw: unknown, fallback: string): string {
   return s || fallback;
 }
 
-function driverFor(driverId: unknown, carTeam: unknown): RoomDriver {
+function driverFor(driverId: unknown, carTeam: unknown, skin?: unknown): RoomDriver {
   const grid = currentGrid();
   const d = grid.drivers.find((x) => x.id === driverId) ?? grid.drivers[0];
   const car = typeof carTeam === 'string' && grid.teams.some((t) => t.id === carTeam) ? carTeam : d.teamId;
-  return { id: d.id, last: d.last, number: d.number, code: d.code, nat: d.nat, kit: d.teamId, car };
+  return { id: d.id, last: d.last, number: d.number, code: d.code, nat: d.nat, kit: d.teamId, car, skin: skinFor(d.id, isSkin(skin) ? skin : null) };
 }
 
 function cleanSettings(s: unknown, prev: RoomSettings): RoomSettings {
@@ -214,13 +215,13 @@ function questionText(mode: Mode, i: number) {
 }
 
 // ------------------------------------------------------------------ actions
-interface Identity { pid?: unknown; name?: unknown; driverId?: unknown; teamId?: unknown }
+interface Identity { pid?: unknown; name?: unknown; driverId?: unknown; teamId?: unknown; skin?: unknown }
 
 export async function createRoom(body: Identity & { settings?: unknown }): Promise<{ code: string; token: string; state: PublicRoom }> {
   ready();
   if (!isPlayerId(body.pid)) throw new GameError('Bad player id');
   const pid = body.pid;
-  const driver = driverFor(body.driverId, body.teamId);
+  const driver = driverFor(body.driverId, body.teamId, body.skin);
   const now = Date.now();
   const settings = cleanSettings(body.settings, DEFAULTS);
   for (let tries = 0; tries < 10; tries++) {
@@ -238,7 +239,7 @@ export async function joinRoom(body: Identity & { code?: unknown }): Promise<{ c
   const code = normCode(body.code);
   if (!isPlayerId(body.pid)) throw new GameError('Bad player id');
   const pid = body.pid;
-  const driver = driverFor(body.driverId, body.teamId);
+  const driver = driverFor(body.driverId, body.teamId, body.skin);
   const room = (await update(code, (r) => {
     const me = r.players.find((p) => p.pid === pid);
     if (me) { me.driver = driver; me.name = uniqueName(r, cleanName(body.name, driver.last), pid); return r; }

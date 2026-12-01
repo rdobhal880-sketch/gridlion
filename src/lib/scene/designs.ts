@@ -21,7 +21,7 @@ export interface CarDesign {
   /** Helmet centre, where the driver sits (the red-flag ejection starts here). */
   head: { x: number; y: number };
   wheel: 'modern' | 'cast' | 'wire';
-  draw(g: CanvasRenderingContext2D, u: number, livery: Livery, number: string, opts: { drs?: boolean; noDriver?: boolean; helmet?: Livery }): void;
+  draw(g: CanvasRenderingContext2D, u: number, livery: Livery, number: string, opts: { drs?: boolean; noDriver?: boolean; helmet?: Livery; skin?: string }): void;
 }
 
 type Pt = [number, number];
@@ -66,7 +66,7 @@ const roundel = (g: CanvasRenderingContext2D, u: number, x: number, y: number, r
 };
 
 /** A helmet as seen from the side, in the style of its era. */
-export function drawHelmet(g: CanvasRenderingContext2D, u: number, x: number, y: number, r: number, era: Era, livery: Livery) {
+export function drawHelmet(g: CanvasRenderingContext2D, u: number, x: number, y: number, r: number, era: Era, livery: Livery, skin?: string) {
   const X = x * u, Y = y * u, R = r * u;
   if (era === '50s' || era === '60s') {
     // open-face: dome + goggles + scarf over the mouth
@@ -90,6 +90,13 @@ export function drawHelmet(g: CanvasRenderingContext2D, u: number, x: number, y:
     g.strokeStyle = '#2a2a2a';
     g.lineWidth = R * 0.08;
     g.stroke();
+    if (skin) {
+      // the driver's face shows between the goggles and the scarf
+      g.fillStyle = skin;
+      g.beginPath();
+      g.ellipse(X + R * 0.5, Y + R * 0.46, R * 0.42, R * 0.2, 0, 0, Math.PI * 2);
+      g.fill();
+    }
     g.fillStyle = '#f7f3e8';
     g.beginPath();
     g.ellipse(X + R * 0.45, Y + R * 0.72, R * 0.55, R * 0.25, 0.1, 0, Math.PI * 2);
@@ -142,7 +149,7 @@ const FIFTIES: CarDesign = {
     g.beginPath(); g.ellipse(455 * u, 118 * u, 62 * u, 10 * u, 0, 0, Math.PI * 2); g.fill();
     if (!opts.noDriver) {
       poly(g, u, [[420, 118], [430, 96], [478, 94], [492, 118]], lv.primary === '#f4f4f6' ? '#cfcfcf' : shade(lv.primary, -0.2));
-      drawHelmet(g, u, 452, 84, 22, '50s', opts.helmet ?? lv);
+      drawHelmet(g, u, 452, 84, 22, '50s', opts.helmet ?? lv, opts.skin);
     }
     g.fillStyle = 'rgba(200,230,240,0.55)';
     poly(g, u, [[505, 116], [512, 92], [526, 92], [522, 116]], 'rgba(200,230,240,0.55)');
@@ -170,7 +177,7 @@ const SIXTIES: CarDesign = {
     g.beginPath(); g.ellipse(500 * u, 150 * u, 60 * u, 8 * u, 0, 0, Math.PI * 2); g.fill();
     if (!opts.noDriver) {
       poly(g, u, [[455, 150], [462, 130], [520, 128], [532, 150]], shade(lv.primary, -0.25));
-      drawHelmet(g, u, 486, 116, 22, '60s', opts.helmet ?? lv);
+      drawHelmet(g, u, 486, 116, 22, '60s', opts.helmet ?? lv, opts.skin);
     }
     poly(g, u, [[540, 150], [548, 120], [566, 122], [566, 150]], 'rgba(200,230,240,0.5)');
     roundel(g, u, 660, 182, 22, number);
@@ -289,7 +296,7 @@ export const DESIGNS: Record<Era, CarDesign> = { modern: MODERN, '50s': FIFTIES,
  * The driver on their own (thrown out of the car at a red flag): side view, centred on the hips.
  * `pose` tumble = flailing in the air; sit = sitting on the track, dazed.
  */
-export function drawDriverFigure(g: CanvasRenderingContext2D, x: number, y: number, u: number, rot: number, livery: Livery, era: Era, pose: 'tumble' | 'sit', t: number) {
+export function drawDriverFigure(g: CanvasRenderingContext2D, x: number, y: number, u: number, rot: number, livery: Livery, era: Era, pose: 'tumble' | 'sit', t: number, skin?: string) {
   g.save();
   g.translate(x, y);
   g.rotate(rot);
@@ -320,6 +327,6 @@ export function drawDriverFigure(g: CanvasRenderingContext2D, x: number, y: numb
   g.fillStyle = livery.secondary;
   g.fillRect(S(-22), S(-40), S(40), S(10));
   // helmet
-  drawHelmet(g, u, 0, -104, 26, era, livery);
+  drawHelmet(g, u, 0, -104, 26, era, livery, skin);
   g.restore();
 }
