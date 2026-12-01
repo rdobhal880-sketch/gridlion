@@ -19,6 +19,8 @@ export interface AnswerRecord {
   corrected?: boolean;
   /** `${kind}:${entityId}` (the Red Flag rule: one use per Grand Prix). */
   used?: string;
+  /** Server signature over this verdict (lets the finished race count in today's player stats). */
+  sig?: string;
   /** Stage id, 'none' when the clock ran out. Older saves may hold legacy ids (see stageOf). */
   tier: TierId | 'none' | string;
   points: number;
@@ -155,6 +157,16 @@ export function computeStats(todayIndex: number, mode: Mode): Stats {
     played, avgPoints: played ? Math.round(pts.reduce((a, b) => a + b, 0) / played) : 0,
     bestPoints: played ? Math.max(...pts) : 0, totalMeters, grandSlams, currentStreak: current, bestStreak: best, stages,
   };
+}
+
+/** A random id for this browser, so a finished race counts once in the player stats. */
+export function playerId(): string {
+  let id = readJSON<string | null>('gridlion:pid', null);
+  if (!id || !/^[a-z0-9-]{8,40}$/i.test(id)) {
+    try { id = crypto.randomUUID(); } catch { id = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`; }
+    writeJSON('gridlion:pid', id);
+  }
+  return id;
 }
 
 export const fmtKm = (m: number) => `${(m / 1000).toLocaleString('en-GB', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`;

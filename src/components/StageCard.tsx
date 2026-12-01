@@ -36,7 +36,7 @@ export function RadioLine({ text, to, teamColor, reduced }: { text: string; to: 
         </span>
         <div className="min-w-0">
           <p className="cond text-xs font-semibold text-white/60">Team radio to {to}</p>
-          <p className="truncate text-sm font-semibold italic sm:text-base">“{text}”</p>
+          <p className="line-clamp-2 text-sm font-semibold italic sm:text-base">“{text}”</p>
         </div>
       </div>
     </motion.div>

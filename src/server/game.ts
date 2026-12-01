@@ -10,10 +10,11 @@ import { MODES } from '@/lib/daily/types';
 import { F1DB, isStart } from '@/lib/data/db';
 import { dateKeyFor, dayIndexAt, dayIndexForDate, gpNumber, msUntilNextDay, puzzleForDay, type VersionedPools } from '@/lib/daily/schedule';
 import { resolvePrompt } from '@/lib/game/prompts/templates';
-import { buildContext, evaluateEntity, evaluateInput, matcherFor, type Outcome, type PromptContext } from '@/lib/game/evaluate';
+import { buildContext, evaluateTyped, matcherFor, type Outcome, type PromptContext } from '@/lib/game/evaluate';
 import { resolve } from '@/lib/matcher';
 import { MAX_INPUT_LENGTH } from '@/lib/matcher/normalize';
-import type { TierId } from '@/lib/game/tiers.config';
+import { ALL_STAGES, type TierId } from '@/lib/game/tiers.config';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import meta from '../../data/generated/meta.json';
 import countries from '../../data/generated/countries.json';
@@ -56,8 +57,8 @@ export type PublicOutcome =
   | { status: 'unknown' }
   | { status: 'incorrect'; name: string }
   | { status: 'redflag'; name: string }
-  | { status: 'pick'; reason: string; candidates: { id: string; name: string; hint: string }[] }
-  | { status: 'ok'; name: string; input: string; corrected: boolean; tier: TierId; points: number; meters: number; key: string };
+  | { status: 'ambiguous'; reason: string }
+  | { status: 'ok'; name: string; input: string; corrected: boolean; tier: TierId; points: number; meters: number; key: string; sig: string };
 
 export class GameError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -77,7 +78,7 @@ export function resolveDay(mode: unknown, date: unknown): { mode: Mode; dayIndex
   return { mode: mode as Mode, dayIndex: di };
 }
 
-function promptsFor(mode: Mode, dayIndex: number): DailyPoolItem[] {
+export function promptsFor(mode: Mode, dayIndex: number): DailyPoolItem[] {
   return puzzleForDay(POOLS, dayIndex, mode).prompts;
 }
 
@@ -93,7 +94,7 @@ export function getPuzzle(modeIn: unknown, dateIn?: unknown): PublicPuzzle {
 
 // Small LRU of prompt contexts (each holds the pool + its rarity scoring).
 const ctxCache = new Map<string, PromptContext>();
-function contextFor(mode: Mode, dayIndex: number, index: number): PromptContext {
+export function contextFor(mode: Mode, dayIndex: number, index: number): PromptContext {
   const key = `${mode}:${dayIndex}:${index}`;
   const hit = ctxCache.get(key);
   if (hit) { ctxCache.delete(key); ctxCache.set(key, hit); return hit; }
@@ -106,18 +107,22 @@ function contextFor(mode: Mode, dayIndex: number, index: number): PromptContext 
   return ctx;
 }
 
-function toPublic(o: Outcome, kind: EntityKind): PublicOutcome {
+function toPublic(o: Outcome, kind: EntityKind, sign: (tier: TierId, key: string) => string): PublicOutcome {
   switch (o.status) {
     case 'empty': return { status: 'empty' };
     case 'unknown': return { status: 'unknown' };
     case 'incorrect': return { status: 'incorrect', name: o.name };
     case 'redflag': return { status: 'redflag', name: o.name };
-    case 'pick': return { status: 'pick', reason: o.reason, candidates: o.candidates };
-    case 'ok': return { status: 'ok', name: o.name, input: o.input, corrected: o.corrected, tier: o.tier.id, points: o.points, meters: o.meters, key: `${kind}:${o.entityId}` };
+    case 'pick':
+    case 'ambiguous': return { status: 'ambiguous', reason: o.status === 'ambiguous' ? o.reason : 'Type the full name.' };
+    case 'ok': {
+      const key = `${kind}:${o.entityId}`;
+      return { status: 'ok', name: o.name, input: o.input, corrected: o.corrected, tier: o.tier.id, points: o.points, meters: o.meters, key, sig: sign(o.tier.id, key) };
+    }
   }
 }
 
-export interface AnswerRequest { mode: unknown; date?: unknown; index: unknown; input?: unknown; pick?: unknown; used?: unknown }
+export interface AnswerRequest { mode: unknown; date?: unknown; index: unknown; input?: unknown; used?: unknown }
 
 export function checkAnswer(body: AnswerRequest): PublicOutcome {
   const { mode, dayIndex } = resolveDay(body.mode, body.date);
@@ -126,11 +131,27 @@ export function checkAnswer(body: AnswerRequest): PublicOutcome {
   const input = typeof body.input === 'string' ? body.input.slice(0, MAX_INPUT_LENGTH) : '';
   const used = new Set(Array.isArray(body.used) ? body.used.filter((u): u is string => typeof u === 'string' && u.length <= 80).slice(0, 20) : []);
   const ctx = contextFor(mode, dayIndex, index);
-  if (typeof body.pick === 'string' && body.pick) {
-    if (body.pick.length > 80) throw new GameError('Bad pick');
-    return toPublic(evaluateEntity(body.pick, input, ctx, used, true), ctx.prompt.kind);
-  }
-  return toPublic(evaluateInput(input, ctx, used), ctx.prompt.kind);
+  const date = dateKeyFor(dayIndex);
+  return toPublic(evaluateTyped(input, ctx, used), ctx.prompt.kind, (tier, key) => signVerdict(mode, date, index, tier, key));
+}
+
+// ------------------------------------------------------------------ signed verdicts
+/**
+ * Each correct answer comes back with an HMAC of (mode, date, question, stage, answer), so the
+ * finished race can be submitted for the player statistics without trusting the browser's maths.
+ */
+function secret(): string {
+  return process.env.GRIDLION_SECRET || process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || 'gridlion-dev-secret';
+}
+export const hasRealSecret = () => !!(process.env.GRIDLION_SECRET || process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN);
+export function signVerdict(mode: Mode, date: string, index: number, tier: TierId, key: string): string {
+  return createHmac('sha256', secret()).update(`${mode}|${date}|${index}|${tier}|${key}`).digest('base64url').slice(0, 22);
+}
+export function verifyVerdict(mode: Mode, date: string, index: number, tier: string, key: string, sig: string): boolean {
+  if (!ALL_STAGES.some((s) => s.id === tier)) return false;
+  const want = Buffer.from(signVerdict(mode, date, index, tier as TierId, key));
+  const got = Buffer.from(sig);
+  return want.length === got.length && timingSafeEqual(want, got);
 }
 
 /** Live "recognised" preview: name recognition only, never whether it fits a prompt. */

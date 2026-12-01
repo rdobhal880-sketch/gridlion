@@ -13,7 +13,6 @@ import { scene } from '@/lib/client/scene';
 import { liveryFor } from '@/lib/teams';
 import StartLights from './StartLights';
 import PromptCard from './PromptCard';
-import Picker from './Picker';
 import StageCard from './StageCard';
 import Hud from './Hud';
 import DriverCam, { type CamMood } from './DriverCam';
@@ -27,7 +26,6 @@ export const MODE_LABEL: Record<Mode, string> = { normal: 'Normal', niche: 'Nich
 const CARD_DELAY: Record<TierId | 'none', number> = { none: 700, blowout: 1300, q2: 1000, q3: 1100, winner: 1500, grandslam: 1800 };
 
 interface Wrong { id: number; text: string; sub?: string; tone: 'incorrect' | 'flag' }
-interface PickState { reason: string; candidates: { id: string; name: string; hint: string }[]; input: string; openedAt: number }
 
 const NEUTRAL = { primary: '#e9e7f5', secondary: '#1d1a40', accent: '#ff2d3d' };
 
@@ -50,7 +48,6 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
   const [showCard, setShowCard] = useState(false);
   const [input, setInput] = useState('');
   const [wrong, setWrong] = useState<Wrong | null>(null);
-  const [picker, setPicker] = useState<PickState | null>(null);
   const [busy, setBusy] = useState(false);
   const [left, setLeft] = useState<number>(secondsFor(mode));
   const [hudMeters, setHudMeters] = useState(0);
@@ -104,7 +101,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
     commit({ ...p, shownAt: { ...p.shownAt, [idx]: Date.now() } });
   }, [phase, idx, commit]);
 
-  useEffect(() => { if (phase === 'prompt' && !picker && !busy) inputRef.current?.focus(); }, [phase, idx, picker, busy]);
+  useEffect(() => { if (phase === 'prompt' && !busy) inputRef.current?.focus(); }, [phase, idx, busy]);
 
   // ------------------------------------------------------------ answers
   const record = useCallback((rec: AnswerRecord) => {
@@ -114,7 +111,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
     const misses = p.misses?.[p.answers.length] ?? 0;
     const next = { ...p, answers: [...p.answers, { ...rec, misses }] };
     commit(next);
-    setInput(''); setWrong(null); setPicker(null); setPreview(null);
+    setInput(''); setWrong(null); setPreview(null);
     setRevealIdx(next.answers.length - 1);
     setShowCard(false);
     setMood('focused');
@@ -156,21 +153,23 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
         setWrong({ id: Date.now(), text: 'Already used today', sub: `${o.name} has scored for you on another question. Every answer counts once per Grand Prix.`, tone: 'flag' });
         setInput('');
         return;
-      case 'pick':
+      case 'ambiguous':
+        // Not wrong, just not specific enough: keep the text so it can be finished off.
         sfx.pick();
-        setPicker({ reason: o.reason, candidates: o.candidates, input: typed, openedAt: Date.now() });
+        setWrong({ id: Date.now(), text: 'Which one?', sub: o.reason, tone: 'flag' });
+        inputRef.current?.focus();
         return;
       case 'ok':
-        record({ text: prompt.text, input: o.input, status: 'ok', name: o.name, corrected: o.corrected, used: o.key, tier: o.tier, points: o.points, meters: o.meters });
+        record({ text: prompt.text, input: o.input, status: 'ok', name: o.name, corrected: o.corrected, used: o.key, sig: o.sig, tier: o.tier, points: o.points, meters: o.meters });
     }
   }, [prompt, incorrect, record]);
 
-  const send = useCallback(async (typed: string, pick?: string) => {
+  const send = useCallback(async (typed: string) => {
     const p = progressRef.current;
     if (!p || !puzzle || busy) return;
     setBusy(true);
     try {
-      const o = await postAnswer({ mode, date: archive ? puzzle.date : undefined, index: p.answers.length, input: typed, pick, used: usedKeys(p) });
+      const o = await postAnswer({ mode, date: archive ? puzzle.date : undefined, index: p.answers.length, input: typed, used: usedKeys(p) });
       handleOutcome(o, typed);
     } catch (e) {
       setWrong({ id: Date.now(), text: e instanceof ApiError && e.status === 429 ? 'Slow down' : 'No signal', sub: (e as Error).message, tone: 'flag' });
@@ -181,32 +180,14 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
 
   const submit = () => {
     unlockAudio();
-    if (phase !== 'prompt' || picker || busy || !input.trim()) return;
+    if (phase !== 'prompt' || busy || !input.trim()) return;
     void send(input.trim());
   };
 
-  const closePicker = useCallback(() => {
-    setPicker((pk) => {
-      const p = progressRef.current;
-      if (pk && p) commit({ ...p, pausedMs: { ...p.pausedMs, [p.answers.length]: (p.pausedMs[p.answers.length] ?? 0) + (Date.now() - pk.openedAt) } });
-      return null;
-    });
-  }, [commit]);
-
-  const pick = useCallback((id: string) => {
-    const p = progressRef.current;
-    if (!picker || !p) return;
-    // Picker time doesn't count against the clock.
-    commit({ ...p, pausedMs: { ...p.pausedMs, [p.answers.length]: (p.pausedMs[p.answers.length] ?? 0) + (Date.now() - picker.openedAt) } });
-    const typed = picker.input;
-    setPicker(null);
-    void send(typed, id);
-  }, [picker, commit, send]);
-
-  // ------------------------------------------------------------ the clock (paused in the picker and while checking)
+  // ------------------------------------------------------------ the clock (paused while the server checks)
   useEffect(() => {
     const p = progressRef.current;
-    if (phase !== 'prompt' || picker || busy || !p || !puzzle) return;
+    if (phase !== 'prompt' || busy || !p || !puzzle) return;
     let lastWhole = Math.ceil(secondsLeft(p, idx));
     const id = setInterval(() => {
       const cur = progressRef.current!;
@@ -223,7 +204,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
     }, 100);
     setLeft(secondsLeft(p, idx));
     return () => clearInterval(id);
-  }, [phase, picker, busy, idx, puzzle, record]);
+  }, [phase, busy, idx, puzzle, record]);
 
   const next = useCallback(() => {
     const p = progressRef.current;
@@ -299,7 +280,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
     return <ResultsScreen progress={progress} onMenu={onExit} onArchive={onArchive} reduced={reduced} />;
   }
 
-  const lowTime = phase === 'prompt' && !picker && !busy && left <= 5;
+  const lowTime = phase === 'prompt' && !busy && left <= 5;
   const lastQ = progress.answers.length >= puzzle.prompts.length;
 
   return (
@@ -340,13 +321,9 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
               </PromptCard>
 
               <AnimatePresence mode="wait">
-                {phase === 'prompt' && (picker ? (
-                  <motion.div key="picker" exit={{ opacity: 0 }}>
-                    <Picker reason={picker.reason} candidates={picker.candidates} onPick={pick} onCancel={closePicker} reduced={reduced} />
-                  </motion.div>
-                ) : (
+                {phase === 'prompt' && (
                   <motion.form key="form" exit={{ opacity: 0, y: -16 }} onSubmit={(e) => { e.preventDefault(); submit(); }} className="glass space-y-2 p-3 sm:p-4">
-                    <motion.div key={wrong?.id ?? 0} animate={wrong && !reduced ? { x: [0, -12, 10, -7, 4, 0] } : undefined} transition={{ duration: 0.4 }} className="relative flex gap-2">
+                    <motion.div key={wrong?.id ?? 0} animate={wrong?.tone === 'incorrect' && !reduced ? { x: [0, -12, 10, -7, 4, 0] } : undefined} transition={{ duration: 0.4 }} className="relative flex gap-2">
                       <div className="relative w-full">
                         <input
                           ref={inputRef}
@@ -360,7 +337,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
                           disabled={busy}
                           className="answer h-14 w-full rounded-full border-2 border-white/15 bg-[#0d0b26]/60 px-5 text-xl font-semibold text-ink outline-none transition-colors focus:border-white/60 disabled:opacity-70"
                         />
-                        {wrong && <motion.span key={wrong.id} aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-full ring-4 ring-[#ff2d3d]" initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: 0.9 }} />}
+                        {wrong?.tone === 'incorrect' && <motion.span key={wrong.id} aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-full ring-4 ring-[#ff2d3d]" initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: 0.9 }} />}
                       </div>
                       <button type="submit" className="btn btn-primary h-14 w-20 flex-none" disabled={busy}>{busy ? '…' : 'Go'}</button>
                     </motion.div>
@@ -387,7 +364,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
                       </AnimatePresence>
                     </div>
                   </motion.form>
-                ))}
+                )}
                 {phase === 'run' && revealed && showCard && (
                   <StageCard key={`r${revealIdx}`} a={revealed} seed={`${puzzle.date}-${mode}-${revealIdx}`} totalMeters={progress.meters}
                     radio={radio} driverName={driverLast} teamColor={livery.primary} onNext={next} last={lastQ} reduced={reduced} />

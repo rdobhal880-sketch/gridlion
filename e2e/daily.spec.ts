@@ -10,7 +10,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { loadDatabaseNode } from '../src/lib/data/load-node';
 import { dayIndexAt, puzzleForDay, type VersionedPools } from '../src/lib/daily/schedule';
-import { buildContext, evaluateInput } from '../src/lib/game/evaluate';
+import { buildContext, evaluateInput, evaluateTyped } from '../src/lib/game/evaluate';
 import { resolvePrompt } from '../src/lib/game/prompts/templates';
 import type { Mode } from '../src/lib/daily/types';
 import normalV1 from '../data/generated/daily-pool-normal-v1.json';
@@ -97,13 +97,14 @@ test('play a full Daily Grand Prix', async ({ page }, info) => {
       answer = db.get(ctx.prompt.kind, id)!.name;
       used.add(id);
     } else if (i === 5) {
-      const shared = free.map((id) => db.get(ctx.prompt.kind, id)!).find((e) => evaluateInput(e.name.split(' ').pop()!, ctx).status === 'pick');
+      // No multiple choice: a shared surname asks for the full name, which then scores.
+      const shared = free.map((id) => db.get(ctx.prompt.kind, id)!).find((e) => evaluateTyped(e.name.split(' ').pop()!, ctx).status === 'ambiguous');
       if (shared) {
         await input.fill(shared.name.split(' ').pop()!);
         await input.press('Enter');
-        await expect(page.getByRole('dialog', { name: 'Which one?' })).toBeVisible();
-        await snap(page, '05-picker', info.project.name);
-        await page.getByRole('dialog').getByRole('button', { name: new RegExp(shared.name) }).click();
+        await expect(page.locator('#answer-feedback')).toContainText('Type the full name');
+        await snap(page, '05-full-name', info.project.name);
+        answer = shared.name;
       } else answer = db.get(ctx.prompt.kind, free[2])!.name;
     } else {
       // Last question: let the clock run out.
@@ -128,10 +129,14 @@ test('play a full Daily Grand Prix', async ({ page }, info) => {
     await next.click();
   }
 
-  await expect(page.getByRole('heading', { name: 'Chequered flag' })).toBeVisible();
+  const finalScore = page.locator('#final-score');
+  await expect(finalScore).toBeVisible();
+  await expect(page.locator('main')).toContainText(/Better than (about )?\d+% of/, { timeout: 15_000 });
+  await expect(page.locator('main')).toContainText('Race log');
+  await page.waitForTimeout(1500);
   await snap(page, '07-results', info.project.name);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Chequered flag' })).toBeVisible({ timeout: 15_000 });
+  await expect(finalScore).toBeVisible({ timeout: 15_000 });
 
   // The garage is a one-time choice: Niche goes straight to the start.
   await page.goto('/#niche');

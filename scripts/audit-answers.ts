@@ -1,13 +1,13 @@
 /**
  * Completeness audit: for every question in the live daily pools, typing ANY valid answer's
- * name must be accepted (directly or via the "Which one?" picker). Drivers are also checked by
- * surname alone. Prints every failure.
+ * full name must be accepted outright. Drivers are also checked by surname alone, which may
+ * instead ask for the full name when namesakes share it. Prints every failure.
  *
  *   npx tsx scripts/audit-answers.ts
  */
 import { loadDatabaseNode } from '../src/lib/data/load-node';
 import { resolvePrompt } from '../src/lib/game/prompts/templates';
-import { buildContext, evaluateInput } from '../src/lib/game/evaluate';
+import { buildContext, evaluateTyped } from '../src/lib/game/evaluate';
 import type { DailyPoolItem } from '../src/lib/daily/types';
 import type { Driver } from '../src/lib/data/types';
 import deny from '../data/manual/denylist.json';
@@ -15,8 +15,9 @@ import normal from '../data/generated/daily-pool-normal-v2.json';
 import niche from '../data/generated/daily-pool-niche-v2.json';
 
 const db = loadDatabaseNode();
-const accepts = (o: ReturnType<typeof evaluateInput>, id: string) =>
-  (o.status === 'ok' && o.entityId === id) || (o.status === 'pick' && o.candidates.some((c) => c.id === id));
+/** Full names must be accepted outright; a surname or nickname may instead ask for the full name. */
+const accepts = (o: ReturnType<typeof evaluateTyped>, id: string, fullName: boolean) =>
+  (o.status === 'ok' && o.entityId === id) || (!fullName && o.status === 'ambiguous' && o.why === 'namesakes');
 
 let checks = 0;
 const failures: string[] = [];
@@ -31,10 +32,10 @@ for (const item of [...(normal as unknown as DailyPoolItem[]), ...(niche as unkn
     for (const input of inputs) {
       if (input.length > 60) continue; // longer than the answer box allows
       checks++;
-      const o = evaluateInput(input, ctx);
+      const o = evaluateTyped(input, ctx);
       // Typing exactly another valid answer's own name selects that answer (by design).
       if (o.status === 'ok' && o.entityId !== id && db.get(ctx.prompt.kind, o.entityId)!.name.toLowerCase() === input.toLowerCase()) continue;
-      if (!accepts(o, id)) failures.push(`${item.text} | "${input}" → ${o.status}${'name' in o ? ` (${o.name})` : ''}${o.status === 'pick' ? ` [${o.candidates.map((c) => c.id).join(',')}]` : ''} | expected ${id}`);
+      if (!accepts(o, id, input === e.name)) failures.push(`${item.text} | "${input}" → ${o.status}${'name' in o ? ` (${o.name})` : ''} | expected ${id}`);
     }
   }
 }

@@ -13,6 +13,8 @@ import { cyrb128, mulberry32, rngFromString, seededShuffle } from '../src/lib/rn
 import { scorePool, tierFor, chooseGem } from '../src/lib/game/scoring';
 import { ALL_STAGES, GRAND_SLAM, TIERS, stageOf } from '../src/lib/game/tiers.config';
 import { TEMPLATES, resolvePrompt } from '../src/lib/game/prompts/templates';
+import { buildContext, evaluateTyped } from '../src/lib/game/evaluate';
+import deny from '../data/manual/denylist.json';
 import { UnlimitedGenerator, totalPromptCount, MIN_POOL, MAX_POOL, levelsFor } from '../src/lib/unlimited/generator';
 import { db, play, okId } from './helpers';
 
@@ -169,6 +171,14 @@ describe('stages', () => {
     const o = play('d-team', { team: 'ferrari' }, 'scarfiotti', 'ludovico-scarfiotti');
     expect(o.status === 'ok' && o.isGem && o.tier.id === 'grandslam' && o.points).toBe(GRAND_SLAM.points);
     expect(o.status === 'ok' && o.meters).toBe(3000);
+  });
+  it('typed play: a shared surname asks for the full name; the full name scores', () => {
+    const ctx = buildContext(db, resolvePrompt({ t: 'd-team', p: { team: 'jordan' } }, db), null, deny.pairs);
+    const o = evaluateTyped('Schumacher', ctx);
+    expect(o.status).toBe('ambiguous');
+    if (o.status === 'ambiguous') expect(o.reason).not.toMatch(/Ralf|Michael|Mick/);
+    expect(okId(evaluateTyped('Ralf Schumacher', ctx))).toBe('ralf-schumacher');
+    expect(okId(evaluateTyped('Mick Schumacher', ctx))).toMatch(/^incorrect/);
   });
   it('the picker never gives away which namesake fits', () => {
     const o = play('d-team', { team: 'jordan' }, 'Schumacher');

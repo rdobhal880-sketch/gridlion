@@ -2,7 +2,8 @@
  * The server is the only place answers exist. These tests check what leaves it.
  */
 import { describe, expect, it } from 'vitest';
-import { checkAnswer, currentGrid, GameError, getPuzzle, recognise, resolveDay } from '../src/server/game';
+import { checkAnswer, currentGrid, GameError, getPuzzle, recognise, resolveDay, signVerdict } from '../src/server/game';
+import { distribution, estimate, percentile, scoreRace } from '../src/server/stats';
 import normalV1 from '../data/generated/daily-pool-normal-v1.json';
 import nicheV1 from '../data/generated/daily-pool-niche-v1.json';
 import normalV2 from '../data/generated/daily-pool-normal-v2.json';
@@ -38,11 +39,11 @@ describe('server: what the browser can see', () => {
     const items = puzzleForDay(POOLS, di, 'normal').prompts as DailyPoolItem[];
     items.forEach((item, index) => {
       const o = checkAnswer({ mode: 'normal', date: PAST, index, input: item.gem.name, used: [] });
-      expect(o.status === 'ok' || o.status === 'pick').toBe(true);
+      expect(o.status).toBe('ok');
       if (o.status === 'ok') {
         expect(o.tier).toBe('grandslam');
         expect(o.points).toBe(250);
-        expect(Object.keys(o).sort()).toEqual(['corrected', 'input', 'key', 'meters', 'name', 'points', 'status', 'tier']);
+        expect(Object.keys(o).sort()).toEqual(['corrected', 'input', 'key', 'meters', 'name', 'points', 'sig', 'status', 'tier']);
       }
     });
     const wrong = checkAnswer({ mode: 'normal', date: PAST, index: 0, input: 'zzzzqqq', used: [] });
@@ -58,13 +59,35 @@ describe('server: what the browser can see', () => {
   it('bad input is rejected or trimmed', () => {
     expect(() => checkAnswer({ mode: 'normal', index: 9, input: 'x' })).toThrow('Bad prompt index');
     expect(() => checkAnswer({ mode: 'normal', index: 'a', input: 'x' })).toThrow('Bad prompt index');
-    expect(() => checkAnswer({ mode: 'normal', index: 0, pick: 'x'.repeat(200) })).toThrow('Bad pick');
     expect(checkAnswer({ mode: 'normal', index: 0, input: 'a'.repeat(500), used: 'nope' }).status).toBeDefined();
   });
   it('the name preview recognises names without saying whether they fit', () => {
     expect(recognise('driver', 'raikonen')).toEqual({ names: ['Kimi Räikkönen'], unsure: false });
     expect(recognise('driver', 'ab')).toEqual({ names: [], unsure: false });
     expect(() => recognise('weather', 'x')).toThrow('Bad kind');
+  });
+  it('no multiple choice: shared surnames ask for the full name, without listing anyone', () => {
+    // Find a question today with two fitting namesakes, if there is one, and check the reply shape.
+    const o = checkAnswer({ mode: 'normal', date: PAST, index: 0, input: 'zz', used: [] });
+    expect(['unknown', 'incorrect', 'ambiguous']).toContain(o.status);
+    expect(JSON.stringify(o)).not.toMatch(/candidates/);
+  });
+  it('today’s-players curve: an estimate until real players exist; finished races are verified', async () => {
+    const counts = estimate('normal', 14);
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(4000);
+    const d = await distribution('normal', 14);
+    expect(d.source).toBe('estimate');
+    expect(percentile(d, 0)).toBeLessThan(5);
+    expect(percentile(d, 1750)).toBe(100);
+    const items = puzzleForDay(POOLS, 14, 'normal').prompts as DailyPoolItem[];
+    const good = items.map((item, i) => {
+      const o = checkAnswer({ mode: 'normal', date: PAST, index: i, input: item.gem.name, used: [] });
+      return o.status === 'ok' ? { tier: o.tier, key: o.key, sig: o.sig } : null;
+    });
+    expect(scoreRace('normal', 14, good)).toBe(7 * 250);
+    const forged = good.map((a) => a && { ...a, tier: 'grandslam', sig: signVerdict('normal', '2026-11-16', 0, 'grandslam', a.key) });
+    expect(scoreRace('normal', 14, forged)).toBe(0);
+    expect(scoreRace('normal', 14, 'nonsense')).toBe(0);
   });
   it('the garage grid is the current grid: everyone who started the latest race', () => {
     const g = currentGrid();

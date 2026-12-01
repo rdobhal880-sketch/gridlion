@@ -17,7 +17,9 @@ export interface PickCandidate { id: string; name: string; hint: string }
 export type Outcome =
   | { status: 'empty' }
   | { status: 'unknown'; input: string; reason: string }
-  | { status: 'pick'; input: string; candidates: PickCandidate[]; reason: string }
+  | { status: 'pick'; input: string; candidates: PickCandidate[]; reason: string; why: 'unsure' | 'namesakes' | 'typo' }
+  /** Typed play has no picker: the player is asked to type the name more fully. */
+  | { status: 'ambiguous'; input: string; reason: string; why: 'unsure' | 'namesakes' | 'typo' }
   /** A real name that doesn't fit the prompt. The player keeps trying; `reason` is for logs/tests. */
   | { status: 'incorrect'; input: string; entityId: string; name: string; reason: string }
   | { status: 'redflag'; input: string; entityId: string; name: string; reason: string }
@@ -94,7 +96,7 @@ export function evaluateInput(raw: string, ctx: PromptContext, usedToday: Set<st
     return { status: 'unknown', input, reason: `We couldn't find a ${kindWord} called "${input}".` };
   }
   if (r.type === 'unsure') {
-    return { status: 'pick', input, candidates: candidates(r.ids, ctx), reason: 'Close to more than one name: which did you mean?' };
+    return { status: 'pick', input, candidates: candidates(r.ids, ctx), reason: 'Close to more than one name: which did you mean?', why: 'unsure' };
   }
 
   const valid = r.ids.filter((id) => ctx.prompt.pool.has(id));
@@ -105,12 +107,12 @@ export function evaluateInput(raw: string, ctx: PromptContext, usedToday: Set<st
   }
   if (valid.length > 1) {
     // Offer every name match (fitting or not), so the picker doesn't give the answer away.
-    return { status: 'pick', input, candidates: candidates(r.ids, ctx, valid), reason: 'More than one has that name: which one?' };
+    return { status: 'pick', input, candidates: candidates(r.ids, ctx, valid), reason: 'More than one has that name: which one?', why: 'namesakes' };
   }
   // A typo was resolved to a name that doesn't fit, but a close alternative DOES fit:
   // never mark it wrong silently and never "correct" into a valid answer; ask instead.
   if (altValid.length) {
-    return { status: 'pick', input, candidates: candidates([...r.ids, ...(r.alts ?? [])], ctx, altValid), reason: 'Which one did you mean?' };
+    return { status: 'pick', input, candidates: candidates([...r.ids, ...(r.alts ?? [])], ctx, altValid), reason: 'Which one did you mean?', why: 'typo' };
   }
   // Real entity (or entities), but none fits the prompt → "that's incorrect", keep trying.
   const ents = r.ids.map((id) => ctx.db.get(ctx.prompt.kind, id)!).sort((a, b) => b.familiarity - a.familiarity);
@@ -144,4 +146,32 @@ export function evaluateEntity(id: string, input: string, ctx: PromptContext, us
     status: 'ok', input, entityId: id, name: e.name, corrected: corrected && looksDifferent,
     pct, share: ctx.score.share.get(id) ?? 0, tier, points: tier.points, meters: tier.meters, isGem, badges,
   };
+}
+
+const kindWords: Record<string, string> = { driver: 'driver', constructor: 'team', circuit: 'circuit', engine: 'engine maker', grandprix: 'Grand Prix', car: 'car' };
+
+/**
+ * Free-text play without a picker. Where evaluateInput would ask "Which one?":
+ * - the text is exactly someone's full name → that one (the best-known that fits, if several share it);
+ * - otherwise the player is asked to type the name more fully (never told which ones fit).
+ */
+export function evaluateTyped(raw: string, ctx: PromptContext, usedToday: Set<string> = new Set()): Outcome {
+  const o = evaluateInput(raw, ctx, usedToday);
+  if (o.status !== 'pick') return o;
+  const norm = basicNormalize(o.input);
+  const ents = o.candidates.map((c) => ctx.db.get(ctx.prompt.kind, c.id)!).filter(Boolean);
+  const fits = (e: (typeof ents)[number]) => ctx.prompt.pool.has(e.id);
+  // A full name typed exactly: that person (if several share it, the best-known who fits).
+  const exactFull = ents.filter((e) => basicNormalize(e.name) === norm || ('full' in e && basicNormalize((e as { full: string }).full) === norm));
+  const fitFull = exactFull.filter(fits);
+  if (fitFull.length) return evaluateEntity(fitFull[0].id, o.input, ctx, usedToday, false);
+  // Any exact name or alias ("Nelson Piquet" is also Piquet Jr): fine if exactly one of them fits.
+  const fitAny = ents.filter((e) => fits(e) && (exactFull.includes(e) || e.aliases.some((a) => basicNormalize(a) === norm)));
+  if (fitAny.length === 1) return evaluateEntity(fitAny[0].id, o.input, ctx, usedToday, false);
+  if (exactFull.length && !fitAny.length) return evaluateEntity(exactFull[0].id, o.input, ctx, usedToday, false);
+  const word = kindWords[ctx.prompt.kind] ?? 'answer';
+  const reason = o.why === 'namesakes'
+    ? `More than one ${word} goes by “${o.input}”. Type the full name.`
+    : `Not sure who you mean by “${o.input}”. Check the spelling and try again.`;
+  return { status: 'ambiguous', input: o.input, reason, why: o.why };
 }

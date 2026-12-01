@@ -43,7 +43,7 @@ const STEPS: { title: string; body: ReactNode }[] = [
   },
   {
     title: 'Keep guessing',
-    body: 'Type as many answers as you like. A wrong one just says “That’s incorrect” and you go again until the clock runs out. Spelling mistakes are fixed for you, and if two people share a name you’ll be asked which one you meant.',
+    body: 'Type as many answers as you like. A wrong one just says “That’s incorrect” and you go again until the clock runs out. Spelling mistakes are fixed for you. If two people share a surname, you’ll be asked to type the full name.',
   },
   {
     title: 'Rarer goes further',
@@ -143,7 +143,8 @@ export function Faq() {
     ['What do the stages mean?', 'Tyre Blowout: almost everyone says it. Eliminated in Q2: common. Qualified for Q3: a good answer fewer people find. Race Winner: a deep cut. Grand Slam: the question’s hidden gem, picked for being rare, fun and gettable.'],
     ['Why can’t I see the other answers?', 'The answers stay on our server, so nobody can look them up in the page. You only ever see your own answers and how far they took you.'],
     ['What counts?', 'Only World Championship races (1950 onwards, including the Indy 500 rounds of 1950–60). “Raced for” means started a race for that team.'],
-    ['What happens when I’m wrong?', 'You see “That’s incorrect” and keep guessing until the clock runs out. Only your first correct answer scores. A wrong answer is never quietly “corrected” into a right one, and if several people share a name you’re asked which one you meant (the clock stops while you choose).'],
+    ['What happens when I’m wrong?', 'You see “That’s incorrect” and keep guessing until the clock runs out. Only your first correct answer scores. A wrong answer is never quietly “corrected” into a right one. If several people share a surname, you’re asked to type the full name, and that doesn’t count as a wrong guess.'],
+    ['How do “today’s players” work?', 'Every finished race is counted once, and your result is placed on the curve of everyone who has finished today. Until enough people have finished, the curve is our estimate of how players answer today’s questions, and it says so.'],
     ['Normal or Niche?', 'Normal is for every fan: famous teams, modern eras, plenty of ways in. Niche is for the anoraks: older seasons, stacked questions, single races. They have different questions and separate streaks.'],
     ['Can I answer with cars?', 'Some questions ask for cars, like “Name an F1 car built by Ferrari”. Type the model name (F2004, MP4/4, RB19, Lotus 72). Lettered versions such as 72B/72D count as the same car.'],
     ['Which drivers can I pick for my garage?', 'Everyone who started the most recent Grand Prix, with the team they drove for. The list updates by itself through the season.'],

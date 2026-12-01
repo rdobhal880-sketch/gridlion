@@ -28,8 +28,19 @@ async function call<T>(url: string, init?: RequestInit, retries = 1): Promise<T>
 export const fetchPuzzle = (mode: Mode, date?: string) =>
   call<PublicPuzzle>(`/api/puzzle?mode=${mode}${date ? `&date=${date}` : ''}`);
 
-export const postAnswer = (body: { mode: Mode; date?: string; index: number; input: string; pick?: string; used: string[] }) =>
+export const postAnswer = (body: { mode: Mode; date?: string; index: number; input: string; used: string[] }) =>
   call<PublicOutcome>('/api/answer', { method: 'POST', body: JSON.stringify(body) });
+
+export interface FinishResult {
+  source: 'players' | 'estimate';
+  players: number;
+  counts: number[];
+  bucket: number;
+  points: number;
+  percentile: number;
+}
+export const postFinish = (body: { mode: Mode; date?: string; pid: string; answers: ({ tier: string; key: string; sig: string } | null)[] }) =>
+  call<FinishResult>('/api/finish', { method: 'POST', body: JSON.stringify(body) });
 
 export const recognise = (kind: EntityKind, q: string, signal?: AbortSignal) =>
   call<{ names: string[]; unsure: boolean }>(`/api/recognise?kind=${kind}&q=${encodeURIComponent(q)}`, { signal }, 0);
