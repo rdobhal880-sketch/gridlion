@@ -45,10 +45,12 @@ export default function StageIcon({ id, size = 64, color }: { id: TierId | 'none
         </svg>
       );
     default:
+      // red flag on its pole
       return (
         <svg {...common}>
-          <circle cx="32" cy="32" r="22" fill="#24223f" stroke={color} strokeWidth="3" />
-          <path d="M23 23 l18 18 M41 23 l-18 18" stroke={color} strokeWidth="5" strokeLinecap="round" />
+          <rect x="16" y="8" width="4" height="50" rx="2" fill="#d4d4d8" />
+          <path d="M20 10 C30 6 36 16 48 11 L48 33 C36 38 30 28 20 32 Z" fill={color} />
+          <path d="M20 10 C30 6 36 16 48 11 L48 16 C36 21 30 11 20 15 Z" fill="rgba(255,255,255,0.25)" />
         </svg>
       );
   }

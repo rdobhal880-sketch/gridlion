@@ -8,6 +8,7 @@ import { copyText, drawShareCard, nativeShare, shareText } from '@/lib/client/sh
 import { postFinish, type FinishResult } from '@/lib/client/api';
 import { carNumber, useGarage } from '@/lib/client/garage';
 import { liveryFor } from '@/lib/teams';
+import { useTrack } from '@/lib/client/track';
 import Countdown from './Countdown';
 import DriverCam, { type CamMood } from './DriverCam';
 import StageIcon from './StageIcon';
@@ -153,8 +154,8 @@ function RaceLog({ p, reduced }: { p: DayProgress; reduced: boolean }) {
                   </motion.span>
                 </div>
                 <p className="mt-0.5 flex items-baseline justify-between gap-3 text-sm">
-                  <span className="truncate">{a.status === 'ok' ? a.name : <span className="text-mute">Stalled</span>}</span>
-                  <span className="cond flex-none font-bold" style={{ color }}>{st?.name ?? 'Stalled'} · {a.meters.toLocaleString('en-GB')} m</span>
+                  <span className="truncate">{a.status === 'ok' ? a.name : <span className="text-mute">No answer in time</span>}</span>
+                  <span className="cond flex-none font-bold" style={{ color }}>{st?.name ?? STALLED.name} · {a.meters.toLocaleString('en-GB')} m</span>
                 </p>
               </div>
             </li>
@@ -173,6 +174,7 @@ export default function ResultsScreen({ progress, onMenu, onArchive, reduced }: 
   const [copied, setCopied] = useState(false);
   const [img, setImg] = useState<string | null>(null);
   const livery = garage ? liveryFor(garage.teamId) : { primary: '#e9e7f5', secondary: '#1d1a40', accent: '#ff2d3d' };
+  const { era } = useTrack();
 
   useEffect(() => { if (!progress.archive) setStats(computeStats(dayIndexAt(Date.now()), progress.mode)); }, [progress]);
   useEffect(() => {
@@ -213,14 +215,14 @@ export default function ResultsScreen({ progress, onMenu, onArchive, reduced }: 
           </div>
           {garage && (
             <div className="w-[96px] flex-none sm:w-[128px]">
-              <DriverCam mood={moodFor(progress)} livery={livery} number={carNumber(garage)} name={garage.driverLast} reduced={reduced} />
+              <DriverCam mood={moodFor(progress)} livery={livery} number={carNumber(garage)} name={garage.driverLast} reduced={reduced} era={era} />
             </div>
           )}
         </div>
 
         <div className="mt-4"><Distribution dist={dist} points={progress.points} reduced={reduced} /></div>
 
-        <Rule title="Race log" note="further = rarer" />
+        <Rule title="Race log" note="further = more legendary" />
         <div className="mt-3"><RaceLog p={progress} reduced={reduced} /></div>
 
         <Rule title="The stages" />

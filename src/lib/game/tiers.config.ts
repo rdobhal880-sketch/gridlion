@@ -11,7 +11,7 @@
 
 export type TierId = 'blowout' | 'q2' | 'q3' | 'winner' | 'grandslam';
 /** How the driver reacts in the driver cam. */
-export type Emotion = 'gutted' | 'meh' | 'pleased' | 'ecstatic' | 'legendary' | 'frustrated';
+export type Emotion = 'gutted' | 'meh' | 'pleased' | 'ecstatic' | 'legendary' | 'frustrated' | 'dazed';
 
 export interface TierDef {
   id: TierId;
@@ -88,11 +88,15 @@ export const GRAND_SLAM: TierDef = {
   radio: ['{name}... that\'s a GRAND SLAM! Unbelievable!', 'Pole, win, fastest lap, every lap led! Mega, {name}!', 'Grand Slam, {name}! History made!'],
 };
 
-/** When the clock runs out without a correct answer. */
+/** When the clock runs out without a correct answer: a puncture, a spin, and a red flag. */
 export const STALLED = {
-  id: 'none' as const, name: 'Stalled', points: 0, meters: 0, color: '#64748b', emoji: '✖️', step: 0, emotion: 'frustrated' as Emotion,
-  lines: ['The clock ran out. You stalled on the grid.', 'Anti-stall kicked in too late. The clock beat you.'],
-  radio: ['{name}, we\'re stalled. The clock\'s gone.', 'Stalled, {name}. Next one.'],
+  id: 'none' as const, name: 'Red Flag', points: 0, meters: 0, color: '#ef4444', emoji: '🟥', step: 0, emotion: 'dazed' as Emotion,
+  lines: [
+    'The clock ran out. Puncture, spin, session stopped.',
+    'Time’s up. Your driver is sitting on the track, seeing stars.',
+    'No answer in time, so out comes the red flag.',
+  ],
+  radio: ['Red flag, red flag, {name}. Are you OK?', '{name}, red flag. Stay where you are, the marshals are coming.', 'Session stopped, {name}. Deep breaths.'],
 };
 
 export const ALL_STAGES: TierDef[] = [...TIERS, GRAND_SLAM];

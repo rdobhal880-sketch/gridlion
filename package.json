@@ -15,8 +15,9 @@
     "build-data": "tsx scripts/build-data.ts",
     "build-daily": "tsx scripts/build-daily-pool.ts",
     "validate-data": "tsx scripts/validate-data.ts",
-    "update-data": "npm run fetch-f1db && npm run build-data && npm run build-daily && npm run validate-data",
-    "audit-answers": "tsx scripts/audit-answers.ts --aliases --strict"
+    "update-data": "npm run fetch-f1db && npm run build-data && npm run build-daily && npm run build-tracks && npm run validate-data",
+    "audit-answers": "tsx scripts/audit-answers.ts --aliases --strict",
+    "build-tracks": "tsx scripts/build-tracks.ts"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^5.3.0",

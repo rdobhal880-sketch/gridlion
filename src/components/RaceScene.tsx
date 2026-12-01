@@ -6,6 +6,7 @@ import { carNumber, useGarage } from '@/lib/client/garage';
 import { liveryFor } from '@/lib/teams';
 import { useReducedMotion, useSettings } from '@/lib/client/settings';
 import { sfx, vibrate } from '@/lib/client/audio';
+import { useTrack } from '@/lib/client/track';
 
 /** Neutral show-car livery until the player picks a team. */
 const SHOW_CAR = { primary: '#e9e7f5', secondary: '#1d1a40', accent: '#ff2d3d' };
@@ -15,7 +16,7 @@ export default function RaceScene() {
   const ref = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<RaceSceneEngine | null>(null);
   const garage = useGarage((s) => s.garage);
-  const theme = useSettings((s) => s.theme);
+  const track = useTrack();
   const haptics = useSettings((s) => s.haptics);
   const reduced = useReducedMotion();
 
@@ -24,7 +25,7 @@ export default function RaceScene() {
     if (!c) return;
     let e: RaceSceneEngine;
     try {
-      e = new RaceSceneEngine(c, { livery: SHOW_CAR, number: '1', reduced, theme }, {
+      e = new RaceSceneEngine(c, { livery: SHOW_CAR, number: '1', reduced, look: track.look, era: track.era }, {
         onOdometer: (m) => scene.emitOdometer(m),
         onEvent: (ev, kind) => scene.emitEvent(ev, kind),
       });
@@ -41,15 +42,17 @@ export default function RaceScene() {
   useEffect(() => {
     engineRef.current?.setLivery(garage ? liveryFor(garage.teamId) : SHOW_CAR, garage ? carNumber(garage) : '1');
   }, [garage]);
-  useEffect(() => { engineRef.current?.setTheme(theme); }, [theme]);
+  useEffect(() => { engineRef.current?.setTrack(track.look, track.era); }, [track]);
   useEffect(() => { engineRef.current?.setReduced(reduced); }, [reduced]);
 
   // Sound + haptics for scene moments.
   useEffect(() => scene.onEvent((ev, kind) => {
-    const intensity = { none: 0, blowout: 0.35, q2: 0.45, q3: 0.6, winner: 0.8, grandslam: 1 }[kind];
-    if (ev === 'launch') sfx.engine(intensity, kind === 'grandslam' ? 4.4 : kind === 'winner' ? 3.6 : 2.6);
+    const intensity = { none: 0.3, blowout: 0.35, q2: 0.45, q3: 0.6, winner: 0.8, grandslam: 1 }[kind];
+    if (ev === 'launch') sfx.engine(intensity, kind === 'grandslam' ? 4.4 : kind === 'winner' ? 3.6 : kind === 'none' ? 1.6 : 2.6);
     if (ev === 'burst') { sfx.burst(); vibrate([40, 30, 90], haptics); }
     if (ev === 'stall') sfx.dnf();
+    if (ev === 'eject') { sfx.crash(); vibrate([80, 40, 160], haptics); }
+    if (ev === 'redflag') sfx.redflag();
     if (ev === 'firework') sfx.firework();
     if (ev === 'drs') vibrate(30, haptics);
   }), [haptics]);

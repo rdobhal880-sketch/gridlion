@@ -115,6 +115,10 @@ export const sfx = {
   radio: () => { noise(0, 0.07, 0.12, 5000, 2500); tone(1800, 0.0, 0.05, 'square', 0.03); },
   /** Crowd roar for big results. */
   crowd: (strength = 1) => noise(0, 1.6, 0.16 * strength, 1400, 500),
+  /** The stop: a crunch and a thud. */
+  crash: () => { noise(0, 0.35, 0.5, 2500, 120); tone(60, 0, 0.4, 'sawtooth', 0.2, 35); },
+  /** Red flag: an alternating warning tone. */
+  redflag: () => { [880, 660, 880, 660].forEach((f, i) => tone(f, i * 0.18, 0.16, 'square', 0.08)); },
   firework: () => { noise(0, 0.05, 0.4, 7000, 1500); noise(0.05, 0.7, 0.12, 5000, 800); },
 };
 

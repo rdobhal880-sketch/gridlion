@@ -12,9 +12,11 @@ export interface Settings {
   preview: boolean;
   theme: 'dark' | 'light';
   seenHowTo: boolean;
+  /** Background circuit id, or 'auto' to follow the calendar (the next race). */
+  track: string;
 }
 
-const DEFAULTS: Settings = { sound: true, volume: 0.6, haptics: true, motion: 'system', preview: true, theme: 'dark', seenHowTo: false };
+const DEFAULTS: Settings = { sound: true, volume: 0.6, haptics: true, motion: 'system', preview: true, theme: 'dark', seenHowTo: false, track: 'auto' };
 const KEY = 'gridlion:settings';
 
 interface SettingsStore extends Settings {
@@ -28,7 +30,7 @@ export const useSettings = create<SettingsStore>((set, get) => ({
   hydrated: false,
   hydrate() {
     if (get().hydrated) return;
-    const s = { ...DEFAULTS, ...readJSON<Partial<Settings>>(KEY, {}) };
+    const s = { ...DEFAULTS, ...readJSON<Partial<Settings>>(KEY, {}), theme: 'dark' as const };
     set({ ...s, hydrated: true });
     applyTheme(s.theme);
   },

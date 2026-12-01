@@ -74,7 +74,7 @@ export default function StageCard({ a, seed, totalMeters, radio, driverName, tea
       </h2>
 
       {/* Common → Rare: five segments, filled up to this stage */}
-      <div className="mx-auto mt-4 flex max-w-xs items-center gap-2" role="img" aria-label={`Stage ${step} of 5, from common to rare`}>
+      <div className="mx-auto mt-4 flex max-w-xs items-center gap-2" role="img" aria-label={`Stage ${step} of 5, from common to legendary`}>
         <span className="cond text-sm font-semibold text-mute">Common</span>
         <span className="flex flex-1 gap-1">
           {[1, 2, 3, 4, 5].map((k) => (
@@ -82,7 +82,7 @@ export default function StageCard({ a, seed, totalMeters, radio, driverName, tea
               animate={{ background: k <= step ? color : 'rgba(245,243,255,0.14)' }} transition={{ delay: reduced ? 0 : 0.25 + k * 0.09, duration: 0.2 }} />
           ))}
         </span>
-        <span className="cond text-sm font-semibold text-mute">Rare</span>
+        <span className="cond text-sm font-semibold" style={{ color: '#d8b4fe' }}>Legendary</span>
       </div>
 
       <p className="mt-4 text-balance text-2xl font-bold leading-tight">

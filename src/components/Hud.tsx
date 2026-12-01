@@ -25,7 +25,7 @@ export default function Hud({ gp, mode, archive, answers, current, total, meters
           const color = a ? st?.color ?? STALLED.color : undefined;
           const now = i === current && !a;
           return (
-            <li key={i} className="relative h-2 flex-1 overflow-hidden rounded-full bg-white/10" aria-label={a ? `Question ${i + 1}: ${st?.name ?? 'Stalled'}` : now ? `Question ${i + 1}: now` : `Question ${i + 1}`}>
+            <li key={i} className="relative h-2 flex-1 overflow-hidden rounded-full bg-white/10" aria-label={a ? `Question ${i + 1}: ${st?.name ?? STALLED.name}` : now ? `Question ${i + 1}: now` : `Question ${i + 1}`}>
               {color && <motion.span className="absolute inset-0 rounded-full" style={{ background: color, transformOrigin: 'left' }} initial={reduced ? false : { scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.5 }} />}
               {now && <motion.span className="absolute inset-0 rounded-full bg-white/70" animate={reduced ? undefined : { opacity: [0.25, 0.9, 0.25] }} transition={{ duration: 1.6, repeat: Infinity }} />}
             </li>

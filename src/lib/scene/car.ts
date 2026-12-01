@@ -13,7 +13,7 @@ export const WHEEL_R = 64;
 export const WHEEL_REAR = { x: 215, y: 196 };
 export const WHEEL_FRONT = { x: 792, y: 196 };
 
-function shade(hex: string, amt: number): string {
+export function shade(hex: string, amt: number): string {
   // amt -1..1 → darker..lighter (works for #rrggbb; hsl() strings are returned unchanged)
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
   if (!m) return hex;
@@ -23,7 +23,7 @@ function shade(hex: string, amt: number): string {
 }
 
 /** Car body (everything except the wheels). */
-export function drawCarBody(g: CanvasRenderingContext2D, scale: number, livery: Livery, number: string, opts: { drs?: boolean } = {}) {
+export function drawCarBody(g: CanvasRenderingContext2D, scale: number, livery: Livery, number: string, opts: { drs?: boolean; noDriver?: boolean } = {}) {
   const u = scale;
   const P = (pts: number[][]) => {
     g.beginPath();
@@ -121,16 +121,18 @@ export function drawCarBody(g: CanvasRenderingContext2D, scale: number, livery: 
   g.fillStyle = '#060708';
   P([[468, 116], [612, 124], [604, 132], [470, 128]]);
   g.fill();
-  const helm = g.createRadialGradient(512 * u, 92 * u, 4 * u, 520 * u, 100 * u, 30 * u);
-  helm.addColorStop(0, shade(livery.accent, 0.4));
-  helm.addColorStop(1, shade(livery.accent, -0.2));
-  g.fillStyle = helm;
-  g.beginPath();
-  g.arc(522 * u, 102 * u, 25 * u, 0, Math.PI * 2);
-  g.fill();
-  g.fillStyle = '#0b0d10';
-  P([[524, 94], [548, 94], [550, 106], [526, 108]]);
-  g.fill();
+  if (!opts.noDriver) {
+    const helm = g.createRadialGradient(512 * u, 92 * u, 4 * u, 520 * u, 100 * u, 30 * u);
+    helm.addColorStop(0, shade(livery.accent, 0.4));
+    helm.addColorStop(1, shade(livery.accent, -0.2));
+    g.fillStyle = helm;
+    g.beginPath();
+    g.arc(522 * u, 102 * u, 25 * u, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#0b0d10';
+    P([[524, 94], [548, 94], [550, 106], [526, 108]]);
+    g.fill();
+  }
   g.strokeStyle = '#121418';
   g.lineWidth = 9 * u;
   g.lineCap = 'round';
@@ -179,7 +181,8 @@ export function drawCarBody(g: CanvasRenderingContext2D, scale: number, livery: 
 }
 
 /** One wheel at (cx, cy) in canvas pixels. `angle` spins it; `blur` 0..1 smears the spokes at speed. */
-export function drawWheel(g: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number, blur: number, opts: { flat?: boolean; glow?: number; compound?: string } = {}) {
+export function drawWheel(g: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number, blur: number, opts: { flat?: boolean; glow?: number; compound?: string | null; style?: 'modern' | 'cast' | 'wire' } = {}) {
+  if (opts.style === 'wire' || opts.style === 'cast') return drawRetroWheel(g, cx, cy, r, angle, blur, opts.style, !!opts.flat);
   g.save();
   g.translate(cx, cy);
   if (opts.flat) g.scale(1.06, 0.82);
@@ -244,6 +247,54 @@ export function drawWheel(g: CanvasRenderingContext2D, cx: number, cy: number, r
   g.fillStyle = '#ffd400';
   g.beginPath();
   g.arc(0, 0, r * 0.1, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+}
+
+/** Older wheels: wire spokes (1950s) or cast spokes (1960s–80s), black sidewalls, no compound stripe. */
+function drawRetroWheel(g: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number, blur: number, style: 'cast' | 'wire', flat: boolean) {
+  g.save();
+  g.translate(cx, cy);
+  if (flat) g.scale(1.06, 0.82);
+  g.fillStyle = '#151517';
+  g.beginPath();
+  g.arc(0, 0, r, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.08)';
+  g.lineWidth = r * 0.05;
+  g.beginPath();
+  g.arc(0, 0, r * 0.86, 0, Math.PI * 2);
+  g.stroke();
+  const hub = style === 'wire' ? 0.7 : 0.6;
+  g.fillStyle = style === 'wire' ? '#b8b8b8' : '#6b6f76';
+  g.beginPath();
+  g.arc(0, 0, r * hub, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#2a2b30';
+  g.beginPath();
+  g.arc(0, 0, r * (hub - 0.08), 0, Math.PI * 2);
+  g.fill();
+  g.rotate(angle);
+  if (blur < 0.8) {
+    g.strokeStyle = style === 'wire' ? `rgba(225,225,225,${0.8 * (1 - blur)})` : `rgba(160,166,175,${0.9 * (1 - blur)})`;
+    g.lineWidth = style === 'wire' ? Math.max(0.6, r * 0.018) : r * 0.09;
+    const n = style === 'wire' ? 24 : 6;
+    for (let k = 0; k < n; k++) {
+      g.rotate((Math.PI * 2) / n);
+      g.beginPath();
+      g.moveTo(r * 0.1, style === 'wire' ? r * 0.05 : 0);
+      g.lineTo(r * (hub - 0.1), 0);
+      g.stroke();
+    }
+  } else {
+    g.fillStyle = 'rgba(200,200,200,0.22)';
+    g.beginPath();
+    g.arc(0, 0, r * (hub - 0.1), 0, Math.PI * 2);
+    g.fill();
+  }
+  g.fillStyle = style === 'wire' ? '#d8b04a' : '#9aa0a8';
+  g.beginPath();
+  g.arc(0, 0, r * 0.12, 0, Math.PI * 2);
   g.fill();
   g.restore();
 }

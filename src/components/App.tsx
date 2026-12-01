@@ -11,6 +11,7 @@ import Menu from './Menu';
 import Archive from './Archive';
 import RaceScene from './RaceScene';
 import GarageSetup from './GarageSetup';
+import TrackPicker, { TrackChip } from './TrackPicker';
 import { Faq, HowToPlay, SettingsPanel } from './Modals';
 
 // The game screen is loaded only when a race starts.
@@ -41,6 +42,7 @@ export default function App() {
   const [howTo, setHowTo] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [garageOpen, setGarageOpen] = useState(false);
+  const [trackOpen, setTrackOpen] = useState(false);
   const [dayKey, setDayKey] = useState(0);
   const [today, setToday] = useState<number | null>(null);
 
@@ -68,6 +70,7 @@ export default function App() {
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4">
           <button onClick={() => go('')} className={`text-2xl font-black italic tracking-tight transition-opacity ${route === 'menu' ? 'pointer-events-none opacity-0' : ''}`} aria-label="GRIDLION menu" tabIndex={route === 'menu' ? -1 : 0}>GRIDLION</button>
           <div className="flex items-center gap-1.5">
+            <TrackChip onOpen={() => setTrackOpen(true)} />
             <button className="btn btn-ghost !min-h-[40px] !px-3" onClick={() => settings.set('sound', !settings.sound)} aria-label={settings.sound ? 'Mute sound' : 'Turn sound on'}>{settings.sound ? '🔊' : '🔇'}</button>
             <button className="btn btn-ghost !min-h-[40px] !px-3.5" onClick={() => setHowTo(true)} aria-label="How to play">?</button>
             <button className="btn btn-ghost !min-h-[40px] !px-3" onClick={() => setSettingsOpen(true)} aria-label="Settings">⚙</button>
@@ -95,7 +98,8 @@ export default function App() {
 
 
       <HowToPlay open={howTo} onClose={() => setHowTo(false)} />
-      <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} onGarage={() => { setSettingsOpen(false); setGarageOpen(true); }} />
+      <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} onGarage={() => { setSettingsOpen(false); setGarageOpen(true); }} onTrack={() => { setSettingsOpen(false); setTrackOpen(true); }} />
+      {trackOpen && <TrackPicker onClose={() => setTrackOpen(false)} />}
       {garageOpen && <GarageSetup editing reduced={reduced} onDone={() => setGarageOpen(false)} onCancel={() => setGarageOpen(false)} />}
       {today !== null && <DayWatcher today={today} onChange={() => { setToday(dayIndexAt(Date.now())); setDayKey((k) => k + 1); }} />}
     </div>

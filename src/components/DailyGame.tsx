@@ -11,6 +11,7 @@ import { useReducedMotion, useSettings } from '@/lib/client/settings';
 import { carNumber, useGarage } from '@/lib/client/garage';
 import { scene } from '@/lib/client/scene';
 import { liveryFor } from '@/lib/teams';
+import { useTrack } from '@/lib/client/track';
 import StartLights from './StartLights';
 import PromptCard from './PromptCard';
 import StageCard from './StageCard';
@@ -23,7 +24,7 @@ type Phase = 'loading' | 'error' | 'garage' | 'intro' | 'lights' | 'prompt' | 'r
 const DIFF_LABEL: Record<string, string> = { easy: 'Warm-up', medium: 'Medium', hard: 'Hard', veryhard: 'Very hard', wildcard: 'Wildcard' };
 export const MODE_LABEL: Record<Mode, string> = { normal: 'Normal', niche: 'Niche' };
 /** When the result card lands during each run (ms), so the car's moment is seen first. */
-const CARD_DELAY: Record<TierId | 'none', number> = { none: 700, blowout: 1300, q2: 1000, q3: 1100, winner: 1500, grandslam: 1800 };
+const CARD_DELAY: Record<TierId | 'none', number> = { none: 3300, blowout: 1300, q2: 1000, q3: 1100, winner: 1500, grandslam: 1800 };
 
 interface Wrong { id: number; text: string; sub?: string; tone: 'incorrect' | 'flag' }
 
@@ -37,6 +38,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
   const garage = useGarage((s) => s.garage);
   const garageReady = useGarage((s) => s.hydrated);
   const livery = garage ? liveryFor(garage.teamId) : NEUTRAL;
+  const { era } = useTrack();
   const driverFirst = garage?.driverFirst ?? 'driver';
   const driverLast = garage?.driverLast ?? 'Driver';
 
@@ -121,6 +123,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
     void scene.play(kind, rec.meters);
     const emotion: Emotion = (stageOf(rec.tier)?.emotion ?? STALLED.emotion) as Emotion;
     if (kind === 'blowout') setTimeout(() => setMood('gutted'), reduced ? 0 : 850);
+    if (kind === 'none') setTimeout(() => setMood('dazed'), reduced ? 0 : 1900);
     setTimeout(() => {
       setShowCard(true);
       setMood(emotion);
@@ -381,7 +384,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
           <motion.div key="cam" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
             className="pointer-events-none fixed bottom-3 left-2 z-20 sm:bottom-5 sm:left-5">
             <div className="w-[78px] sm:w-[124px]">
-              <DriverCam mood={mood} livery={livery} number={camNumber} name={driverLast} reduced={reduced} />
+              <DriverCam mood={mood} livery={livery} number={camNumber} name={driverLast} reduced={reduced} era={era} />
             </div>
           </motion.div>
         )}

@@ -6,6 +6,8 @@ import { useSettings } from '@/lib/client/settings';
 import { configureAudio } from '@/lib/client/audio';
 import { useGarage } from '@/lib/client/garage';
 import { liveryFor } from '@/lib/teams';
+import { useTrack } from '@/lib/client/track';
+import { ERA_LABEL } from '@/lib/scene/looks';
 import StageIcon from './StageIcon';
 
 export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
@@ -61,7 +63,7 @@ const STEPS: { title: string; body: ReactNode }[] = [
   },
   {
     title: 'Your car, your driver',
-    body: 'Before your first race you pick a team and a driver from the current grid. Every answer sends your car down the road, and your driver reacts. Each question has one hidden gem: find it for a Grand Slam. Each answer can score once per Grand Prix.',
+    body: 'Before your first race you pick a team and a driver from the current grid. Every answer sends your car down the road, and your driver reacts. Pick any circuit from F1 history for the background; old ones bring their era’s car and kit. Each question has one hidden gem: find it for a Grand Slam. Run out of time and it’s a red flag.',
   },
 ];
 
@@ -97,9 +99,10 @@ function Toggle({ label, value, onChange, hint }: { label: string; value: boolea
   );
 }
 
-export function SettingsPanel({ open, onClose, onGarage }: { open: boolean; onClose: () => void; onGarage: () => void }) {
+export function SettingsPanel({ open, onClose, onGarage, onTrack }: { open: boolean; onClose: () => void; onGarage: () => void; onTrack: () => void }) {
   const s = useSettings();
   const garage = useGarage((g) => g.garage);
+  const track = useTrack();
   useEffect(() => { configureAudio({ enabled: s.sound, volume: s.volume }); }, [s.sound, s.volume]);
   return (
     <Modal open={open} onClose={onClose} title="Settings">
@@ -113,6 +116,13 @@ export function SettingsPanel({ open, onClose, onGarage }: { open: boolean; onCl
           </span>
           <button className="btn btn-ghost !min-h-[40px]" onClick={onGarage}>{garage ? 'Change' : 'Choose'}</button>
         </div>
+        <div className="flex min-h-[56px] items-center justify-between gap-3 py-2">
+          <span>
+            <span className="font-semibold">Background circuit</span>
+            <span className="block text-sm text-mute">{track.auto ? `Following the calendar: ${track.meta.name}` : `${track.meta.name}${track.era !== 'modern' ? ` · ${ERA_LABEL[track.era]} car and kit` : ''}`}</span>
+          </span>
+          <button className="btn btn-ghost !min-h-[40px]" onClick={onTrack}>Change</button>
+        </div>
         <Toggle label="Sound" value={s.sound} onChange={(v) => s.set('sound', v)} />
         <label className="flex min-h-[48px] items-center justify-between gap-3">
           <span className="font-semibold">Volume</span>
@@ -124,12 +134,6 @@ export function SettingsPanel({ open, onClose, onGarage }: { open: boolean; onCl
           <span className="font-semibold">Motion</span>
           <select value={s.motion} onChange={(e) => s.set('motion', e.target.value as typeof s.motion)} className="h-10 rounded-lg border border-white/15 bg-[#0d0b26] px-2 text-base">
             <option value="system">Match my device</option><option value="reduced">Reduced (no scrolling scene)</option><option value="full">Full</option>
-          </select>
-        </label>
-        <label className="flex min-h-[48px] items-center justify-between gap-3">
-          <span className="font-semibold">Race time</span>
-          <select value={s.theme} onChange={(e) => s.set('theme', e.target.value as typeof s.theme)} className="h-10 rounded-lg border border-white/15 bg-[#0d0b26] px-2 text-base">
-            <option value="dark">Twilight</option><option value="light">Daytime</option>
           </select>
         </label>
       </div>

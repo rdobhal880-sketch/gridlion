@@ -3,6 +3,7 @@ import { AnimatePresence, motion, type TargetAndTransition } from 'motion/react'
 import { useId } from 'react';
 import type { Emotion } from '@/lib/game/tiers.config';
 import type { Livery } from '@/lib/teams';
+import type { Era } from '@/lib/scene/looks';
 
 export type CamMood = Emotion | 'focused' | 'nervous';
 
@@ -18,6 +19,7 @@ const POSES: Record<CamMood, Pose> = {
   ecstatic: { l: [[20, 98], [34, 40]], r: [[140, 98], [126, 40]] },
   legendary: { l: [[18, 66], [64, 16]], r: [[142, 66], [96, 16]] },
   frustrated: { l: [[30, 152], [48, 154]], r: [[138, 110], [102, 54]] },
+  dazed: { l: [[32, 150], [42, 162]], r: [[128, 150], [118, 162]] },
 };
 const SH_L: P = [42, 126];
 const SH_R: P = [118, 126];
@@ -32,6 +34,7 @@ const HEAD: Record<CamMood, TargetAndTransition> = {
   ecstatic: { rotate: [0, -6, 6, -4, 0], y: 0, transition: { duration: 1.2 } },
   legendary: { rotate: [0, -4, 4, 0], y: -2, transition: { duration: 1.4 } },
   frustrated: { x: [0, -4, 4, -3, 3, 0], rotate: [0, -3, 3, 0], transition: { duration: 0.6 } },
+  dazed: { rotate: [-7, 7, -7], x: [-2, 2, -2], y: 3, transition: { duration: 1.8, repeat: Infinity, ease: 'easeInOut' } },
 };
 const BODY: Partial<Record<CamMood, TargetAndTransition>> = {
   ecstatic: { y: [0, -10, 0, -8, 0, -5, 0], transition: { duration: 1.4, ease: 'easeOut' } },
@@ -59,6 +62,16 @@ function Face({ mood, gold }: { mood: CamMood; gold: string }) {
     }
     case 'frustrated':
       return (<g><path d="M61 62 L75 68" {...brow} strokeWidth={3} /><path d="M99 62 L85 68" {...brow} strokeWidth={3} /><ellipse cx="69" cy="75" rx="3.6" ry="2.2" fill={ink} /><ellipse cx="91" cy="75" rx="3.6" ry="2.2" fill={ink} /></g>);
+    case 'dazed': {
+      const spiral = (cx: number) => `M${cx} 74 m-1 0 a1 1 0 1 1 2 0 a2.5 2.5 0 1 1 -4 0 a4 4 0 1 1 7 0`;
+      return (
+        <g>
+          <path d="M62 65 L74 62" {...brow} /><path d="M86 66 L98 68" {...brow} />
+          <motion.g animate={{ rotate: 360 }} transition={{ duration: 1.6, repeat: Infinity, ease: 'linear' }} style={{ transformOrigin: '69px 74px' }}><path d={spiral(69)} {...eyeLine} strokeWidth={2} /></motion.g>
+          <motion.g animate={{ rotate: -360 }} transition={{ duration: 1.6, repeat: Infinity, ease: 'linear' }} style={{ transformOrigin: '91px 74px' }}><path d={spiral(91)} {...eyeLine} strokeWidth={2} /></motion.g>
+        </g>
+      );
+    }
     case 'nervous':
       return (
         <g>
@@ -85,12 +98,14 @@ function Face({ mood, gold }: { mood: CamMood; gold: string }) {
  * every answer (head in hands, a shrug, a thumbs-up, fists in the air, the trophy). Stylised on
  * purpose: no likenesses, logos or real helmet designs.
  */
-export default function DriverCam({ mood, livery, number, name, reduced, size }: {
-  mood: CamMood; livery: Livery; number: string; name: string; reduced: boolean; size?: number;
+export default function DriverCam({ mood, livery, number, name, reduced, size, era = 'modern' }: {
+  mood: CamMood; livery: Livery; number: string; name: string; reduced: boolean; size?: number; era?: Era;
 }) {
+  const old = era === '50s' || era === '60s';
+  const retro = era === '70s' || era === '80s';
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const pose = POSES[mood];
-  const glow = mood === 'legendary' ? '#a855f7' : mood === 'ecstatic' ? '#22c55e' : mood === 'pleased' ? '#facc15' : mood === 'gutted' || mood === 'frustrated' ? '#ff2d3d' : livery.primary;
+  const glow = mood === 'legendary' ? '#a855f7' : mood === 'ecstatic' ? '#22c55e' : mood === 'pleased' ? '#facc15' : mood === 'gutted' || mood === 'frustrated' || mood === 'dazed' ? '#ff2d3d' : livery.primary;
   const glove = livery.accent;
   const spring = reduced ? { duration: 0 } : { type: 'spring' as const, stiffness: 170, damping: 15 };
   const id = (k: string) => `${k}-${uid}`;
@@ -108,6 +123,7 @@ export default function DriverCam({ mood, livery, number, name, reduced, size }:
               <stop offset="60%" stopColor="#ffffff" stopOpacity="0" />
               <stop offset="100%" stopColor="#000000" stopOpacity="0.25" />
             </linearGradient>
+            <clipPath id={id('torso')}><path d="M14 166 C14 136 38 120 62 115 L98 115 C122 120 146 136 146 166 Z" /></clipPath>
             <linearGradient id={id('helm')} x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor="#ffffff" stopOpacity="0.35" />
               <stop offset="45%" stopColor="#ffffff" stopOpacity="0" />
@@ -127,12 +143,19 @@ export default function DriverCam({ mood, livery, number, name, reduced, size }:
             <path d="M14 166 C14 146 22 132 36 124 L46 166 Z" fill={livery.secondary} />
             <path d="M146 166 C146 146 138 132 124 124 L114 166 Z" fill={livery.secondary} />
             <path d="M14 166 C14 136 38 120 62 115 L98 115 C122 120 146 136 146 166 Z" fill={`url(#${id('suit')})`} />
-            <path d="M28 134 C46 122 114 122 132 134" stroke={livery.accent} strokeWidth="3.5" fill="none" strokeLinecap="round" />
+            {retro && (
+              <g clipPath={`url(#${id('torso')})`}>
+                <rect x="10" y="138" width="140" height="7" fill={livery.secondary} />
+                <rect x="10" y="147" width="140" height="3.5" fill={livery.accent} />
+              </g>
+            )}
+            {era === '50s' && <path d="M64 116 L80 132 L72 116 Z M96 116 L80 132 L88 116 Z" fill="#f7f3e8" />}
+            {!old && <path d="M28 134 C46 122 114 122 132 134" stroke={livery.accent} strokeWidth="3.5" fill="none" strokeLinecap="round" />}
             <path d="M80 122 V166" stroke="rgba(0,0,0,0.25)" strokeWidth="1.5" />
             <rect x="96" y="138" width="22" height="13" rx="3" fill={livery.secondary} />
             <text x="107" y="148.5" textAnchor="middle" fontFamily="'Barlow Condensed', sans-serif" fontWeight="800" fontSize="10" fill={livery.accent}>{number}</text>
-            {/* HANS device */}
-            <path d="M54 118 Q80 104 106 118 L102 127 Q80 115 58 127 Z" fill="#1c1b24" />
+            {/* HANS device (modern era only) */}
+            {(era === 'modern' || era === '90s') && <path d="M54 118 Q80 104 106 118 L102 127 Q80 115 58 127 Z" fill="#1c1b24" />}
 
             {/* steering wheel while concentrating */}
             <AnimatePresence>
@@ -148,17 +171,36 @@ export default function DriverCam({ mood, livery, number, name, reduced, size }:
 
             {/* helmet with the visor raised */}
             <motion.g animate={reduced ? undefined : HEAD[mood]} style={{ transformOrigin: '80px 110px' }}>
-              <path d="M42 78 C42 46 59 30 80 30 C101 30 118 46 118 78 L118 94 C118 104 110 111 100 111 L60 111 C50 111 42 104 42 94 Z" fill={livery.primary} stroke="rgba(0,0,0,0.35)" strokeWidth="1.5" />
-              <path d="M80 30 C69 30 61 35 56 43 L104 43 C99 35 91 30 80 30 Z" fill={livery.accent} />
-              <path d="M42 96 C55 91 105 91 118 96 L118 101 C105 97 55 97 42 101 Z" fill={livery.secondary} />
-              <path d="M42 78 C42 46 59 30 80 30 C101 30 118 46 118 78 L118 94 C118 104 110 111 100 111 L60 111 C50 111 42 104 42 94 Z" fill={`url(#${id('helm')})`} />
-              {/* face opening: balaclava + eyes */}
-              <rect x="52" y="58" width="56" height="29" rx="13" fill="#e9e6f2" stroke="rgba(0,0,0,0.45)" strokeWidth="2" />
-              <Face mood={mood} gold="#ffd60a" />
-              {/* raised visor */}
-              <rect x="49" y="46" width="62" height="12" rx="6" fill="#14122b" opacity="0.92" />
-              <path d="M56 50 H84" stroke="rgba(255,255,255,0.35)" strokeWidth="2" strokeLinecap="round" />
-              <text x="80" y="107" textAnchor="middle" fontFamily="'Barlow Condensed', sans-serif" fontWeight="800" fontSize="11" fill={livery.accent}>{number}</text>
+              {old ? (
+                <>
+                  {/* open-face era: cloth hood, a pudding-basin (50s leather) or shell helmet, goggles, scarf */}
+                  <rect x="48" y="56" width="64" height="54" rx="22" fill="#efe6d2" stroke="rgba(0,0,0,0.3)" strokeWidth="1.5" />
+                  <path d="M42 70 C42 44 59 30 80 30 C101 30 118 44 118 70 Z" fill={era === '50s' ? '#6b4a2e' : livery.accent} stroke="rgba(0,0,0,0.35)" strokeWidth="1.5" />
+                  {era === '50s' ? <path d="M58 66 H102" stroke="#4a3220" strokeWidth="3" /> : <path d="M80 30 V70" stroke={livery.primary} strokeWidth="7" />}
+                  <path d="M42 70 C42 44 59 30 80 30 C101 30 118 44 118 70 Z" fill={`url(#${id('helm')})`} />
+                  <rect x="42" y="71" width="76" height="6" rx="3" fill="#2b2b2b" />
+                  <circle cx="69" cy="75" r="10" fill="#d9eef7" stroke="#3a3a3a" strokeWidth="3" />
+                  <circle cx="91" cy="75" r="10" fill="#d9eef7" stroke="#3a3a3a" strokeWidth="3" />
+                  <g transform="translate(0 1)"><Face mood={mood} gold="#ffd60a" /></g>
+                  <path d="M63 70 q3 -2 6 -1 M85 70 q3 -2 6 -1" stroke="rgba(255,255,255,0.8)" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+                  <path d="M50 92 Q80 84 110 92 L108 106 Q80 112 52 106 Z" fill="#f7f3e8" stroke="rgba(0,0,0,0.2)" strokeWidth="1" />
+                  <path d="M60 97 Q80 92 100 97" stroke="rgba(0,0,0,0.12)" strokeWidth="1.5" fill="none" />
+                </>
+              ) : (
+                <>
+                  <path d="M42 78 C42 46 59 30 80 30 C101 30 118 46 118 78 L118 94 C118 104 110 111 100 111 L60 111 C50 111 42 104 42 94 Z" fill={livery.primary} stroke="rgba(0,0,0,0.35)" strokeWidth="1.5" />
+                  <path d="M80 30 C69 30 61 35 56 43 L104 43 C99 35 91 30 80 30 Z" fill={livery.accent} />
+                  {retro && <rect x="42" y="47" width="76" height="6" fill={livery.secondary} />}
+                  <path d="M42 96 C55 91 105 91 118 96 L118 101 C105 97 55 97 42 101 Z" fill={livery.secondary} />
+                  <path d="M42 78 C42 46 59 30 80 30 C101 30 118 46 118 78 L118 94 C118 104 110 111 100 111 L60 111 C50 111 42 104 42 94 Z" fill={`url(#${id('helm')})`} />
+                  {/* face opening: balaclava + eyes (a narrower slot on 70s/80s helmets) */}
+                  <rect x={retro ? 55 : 52} y={retro ? 61 : 58} width={retro ? 50 : 56} height={retro ? 24 : 29} rx={retro ? 11 : 13} fill="#e9e6f2" stroke="rgba(0,0,0,0.45)" strokeWidth="2" />
+                  <Face mood={mood} gold="#ffd60a" />
+                  <rect x="49" y={retro ? 50 : 46} width="62" height={retro ? 10 : 12} rx="6" fill="#14122b" opacity="0.92" />
+                  <path d={`M56 ${retro ? 53 : 50} H84`} stroke="rgba(255,255,255,0.35)" strokeWidth="2" strokeLinecap="round" />
+                  <text x="80" y="107" textAnchor="middle" fontFamily="'Barlow Condensed', sans-serif" fontWeight="800" fontSize="11" fill={livery.accent}>{number}</text>
+                </>
+              )}
               {mood === 'gutted' && !reduced && (
                 <motion.path d="M95 80 q3 5 0 8 q-3 -3 0 -8z" fill="#7dd3fc" initial={{ y: 0, opacity: 0 }} animate={{ y: [0, 0, 16], opacity: [0, 1, 0] }} transition={{ duration: 1.6, repeat: 2, delay: 0.5 }} />
               )}
@@ -197,6 +239,15 @@ export default function DriverCam({ mood, livery, number, name, reduced, size }:
           {mood === 'ecstatic' && !reduced && [0, 1, 2].map((k) => (
             <motion.path key={k} d="M0 -5 L1.5 -1.5 5 0 1.5 1.5 0 5 -1.5 1.5 -5 0 -1.5 -1.5Z" fill="#ffd60a" initial={{ opacity: 0, scale: 0, x: [22, 138, 80][k], y: [30, 30, 14][k] }} animate={{ opacity: [0, 1, 0], scale: [0, 1.4, 0] }} transition={{ duration: 1, delay: 0.3 + k * 0.25, repeat: 1 }} />
           ))}
+          {mood === 'dazed' && !reduced && (
+            <motion.g animate={{ rotate: 360 }} transition={{ duration: 2.2, repeat: Infinity, ease: 'linear' }} style={{ transformOrigin: '80px 24px' }}>
+              {[0, 1, 2].map((k) => {
+                const a = (k * Math.PI * 2) / 3;
+                const x = 80 + Math.cos(a) * 30, y = 24 + Math.sin(a) * 8;
+                return <path key={k} d={`M${x} ${y - 5} l1.5 3.5 3.5 .4 -2.6 2.4 .7 3.6 -3.1 -1.8 -3.1 1.8 .7 -3.6 -2.6 -2.4 3.5 -.4z`} fill="#ffd60a" />;
+              })}
+            </motion.g>
+          )}
           {mood === 'frustrated' && !reduced && [0, 1].map((k) => (
             <motion.circle key={k} cx={56 + k * 48} cy="26" r="6" fill="rgba(220,220,235,0.75)" initial={{ opacity: 0, y: 0 }} animate={{ opacity: [0, 0.8, 0], y: -18, scale: [0.6, 1.5] }} transition={{ duration: 1.1, delay: k * 0.25, repeat: 2 }} />
           ))}
