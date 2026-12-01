@@ -13,7 +13,7 @@
  * a film grade. Static layers are pre-rendered into tiles; the frame loop only blits and composes.
  * Reduced motion: nothing scrolls, shakes or flashes; the scene is redrawn only when it changes.
  */
-import { CAR_H, CAR_LEN, drawWheel } from './car';
+import { CAR_H, CAR_LEN, WHEEL_R, drawWheel } from './car';
 import { DESIGNS, drawDriverFigure, type CarDesign } from './designs';
 import type { Era, Far, Landmark, Mid, SceneTime, TrackLook } from './looks';
 import type { Livery } from '../teams';
@@ -141,6 +141,19 @@ export interface SceneHooks {
 /** Where landmarks sit on the first screen: the sides stay visible around the cards. */
 const SPOTS = [0.86, 0.13, 0.5];
 
+/** The nearest step to `step` that repeats a whole number of times across `total` (seamless tiles). */
+const fit = (total: number, step: number) => total / Math.max(1, Math.round(total / step));
+/** Angular frequency close to 1/`wavelength` that completes whole cycles across `total`. */
+const cyc = (total: number, wavelength: number) => (Math.PI * 2 * Math.max(1, Math.round(total / (Math.PI * 2 * wavelength)))) / total;
+/** Widths from `next()` until they cover `total`, then scaled so they add up to exactly `total`. */
+function rowFit(total: number, next: () => number): number[] {
+  const ws: number[] = [];
+  let sum = 0;
+  while (sum < total) { const w = next(); ws.push(w); sum += w; }
+  if (ws.length > 1 && sum - total > ws[ws.length - 1] / 2) { sum -= ws.pop()!; }
+  return ws.map((w) => (w * total) / sum);
+}
+
 const NEAR_LANDMARKS: Landmark[] = ['ferris', 'arch', 'banking', 'stadium', 'hangar', 'windmill', 'lighthouse', 'tower', 'pagoda', 'sakhir', 'wings', 'leafroof', 'oldwalls', 'ship', 'bridge', 'dome'];
 
 const DEFAULT_LOOK: TrackLook = { time: 'dusk', far: ['city'], mid: 'palms', water: true, yachts: true, landmarks: ['arch'], stands: 'modern', barrier: 'tecpro', kerb: ['#e8182a', '#f5f3ff'], runoff: 'gravel' };
@@ -156,6 +169,7 @@ export class RaceSceneEngine {
   private dirty = true;
 
   private livery: Livery;
+  private kit: Livery | null = null;
   private number: string;
   private reduced: boolean;
   private look: TrackLook = DEFAULT_LOOK;
@@ -231,7 +245,7 @@ export class RaceSceneEngine {
   }
 
   // ---------------------------------------------------------------- public API
-  setLivery(livery: Livery, number: string) { this.livery = livery; this.number = number; this.dirty = true; }
+  setLivery(livery: Livery, number: string, kit?: Livery) { this.livery = livery; this.number = number; this.kit = kit ?? null; this.dirty = true; }
   setReduced(reduced: boolean) { this.reduced = reduced; this.dirty = true; }
   setOdometer(m: number) { this.odometer = m; }
   /** Switch circuit: scenery, time of day, and the era's car. */
@@ -312,13 +326,19 @@ export class RaceSceneEngine {
   }
 
   // ---------------------------------------------------------------- tiles
-  private tile(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
+  /**
+   * An offscreen tile. Repeating scenery passes `wrap`: the tile is drawn again one width to the
+   * left and right, so anything crossing an edge reappears on the other side and the strip joins
+   * without a seam.
+   */
+  private tile(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, wrap = false) {
     const c = document.createElement('canvas');
-    c.width = Math.ceil(w * this.dpr);
-    c.height = Math.ceil(h * this.dpr);
+    c.width = Math.max(1, Math.ceil(w * this.dpr));
+    c.height = Math.max(1, Math.ceil(h * this.dpr));
     const g = c.getContext('2d')!;
-    g.scale(this.dpr, this.dpr);
+    g.scale(c.width / w, c.height / h);
     draw(g);
+    if (wrap) for (const dx of [-w, w]) { g.save(); g.translate(dx, 0); draw(g); g.restore(); }
     return c;
   }
 
@@ -378,7 +398,7 @@ export class RaceSceneEngine {
       g.fillStyle = look.rain ? 'rgba(0,0,0,0.3)' : 'rgba(0,0,0,0.22)';
       g.fillRect(0, this.trackH * 0.58, 512, this.trackH * 0.22);
       if (look.rain) { g.fillStyle = 'rgba(180,200,220,0.08)'; g.fillRect(0, 0, 512, this.trackH); }
-    });
+    }, true);
     if (!this.tGrain) {
       this.tGrain = document.createElement('canvas');
       this.tGrain.width = this.tGrain.height = 256;
@@ -397,7 +417,7 @@ export class RaceSceneEngine {
       for (let k = 0; k < n; k++) {
         const cx = w * (0.15 + 0.7 * (k / (n - 1))) + (r() - 0.5) * w * 0.08;
         const rad = h * (0.28 + r() * 0.22) * (1 - Math.abs(k / (n - 1) - 0.5) * 0.9);
-        const cy = h * 0.68 - rad * 0.55;
+        const cy = Math.max(rad + 1, h * 0.68 - rad * 0.55); // keep every puff inside the sprite (no flat, clipped tops)
         const gr = g.createRadialGradient(cx - rad * 0.3, cy - rad * 0.4, rad * 0.1, cx, cy, rad);
         gr.addColorStop(0, top);
         gr.addColorStop(1, bottom);
@@ -416,7 +436,7 @@ export class RaceSceneEngine {
   // ------------------------------------------------ far horizon
   private buildFar() {
     const { carLen: L, look } = this;
-    const FW = Math.max(2400, this.W * 1.6);
+    const FW = Math.ceil(Math.max(2400, this.W * 1.6));
     const FH = L * 1.6;
     return this.tile(FW, FH, (g) => {
       const n = look.far.length;
@@ -427,7 +447,7 @@ export class RaceSceneEngine {
       const far = look.landmarks.filter((l) => !NEAR_LANDMARKS.includes(l));
       far.forEach((lm, k) => this.drawLandmark(g, lm, this.W * SPOTS[k % SPOTS.length], FH, L, false));
       if (look.haze) { const hz = g.createLinearGradient(0, FH * 0.4, 0, FH); hz.addColorStop(0, 'rgba(230,220,200,0)'); hz.addColorStop(1, 'rgba(230,220,200,0.45)'); g.fillStyle = hz; g.fillRect(0, 0, FW, FH); }
-    });
+    }, true);
   }
 
   private drawFarLayer(g: CanvasRenderingContext2D, layer: Far, FW: number, FH: number, L: number, depth: number, seed: number) {
@@ -440,7 +460,8 @@ export class RaceSceneEngine {
         g.fillStyle = col(pal.far);
         g.beginPath();
         g.moveTo(0, FH);
-        let x = 0;
+        g.lineTo(0, FH - L * 0.3);
+        let x = L * 0.2;
         const peaks: [number, number][] = [];
         while (x <= FW + 60) {
           const h = FH - L * (0.55 + r() * 0.7);
@@ -465,8 +486,10 @@ export class RaceSceneEngine {
         g.beginPath();
         g.moveTo(0, FH);
         const a = r() * 6, b = r() * 6;
-        const hAt = (x: number) => FH - L * (0.28 + 0.12 * Math.sin(x / (L * 1.7) + a) + 0.07 * Math.sin(x / (L * 0.6) + b));
-        for (let x = 0; x <= FW; x += 8) g.lineTo(x, hAt(x));
+        const k1 = cyc(FW, L * 1.7), k2 = cyc(FW, L * 0.6);
+        const hAt = (x: number) => FH - L * (0.28 + 0.12 * Math.sin(x * k1 + a) + 0.07 * Math.sin(x * k2 + b));
+        for (let x = 0; x < FW; x += 8) g.lineTo(x, hAt(x));
+        g.lineTo(FW, hAt(FW));
         g.lineTo(FW, FH);
         g.closePath();
         g.fill();
@@ -485,7 +508,10 @@ export class RaceSceneEngine {
         g.beginPath();
         g.moveTo(0, FH);
         const a = r() * 6;
-        for (let x = 0; x <= FW; x += 8) g.lineTo(x, FH - L * (layer === 'dunes' ? 0.24 : 0.16) - L * 0.06 * Math.sin(x / (L * 0.9) + a) - L * 0.03 * Math.sin(x / (L * 0.3)));
+        const k1 = cyc(FW, L * 0.9), k2 = cyc(FW, L * 0.3);
+        const dAt = (x: number) => FH - L * (layer === 'dunes' ? 0.24 : 0.16) - L * 0.06 * Math.sin(x * k1 + a) - L * 0.03 * Math.sin(x * k2);
+        for (let x = 0; x < FW; x += 8) g.lineTo(x, dAt(x));
+        g.lineTo(FW, dAt(FW));
         g.lineTo(FW, FH);
         g.closePath();
         g.fill();
@@ -554,7 +580,7 @@ export class RaceSceneEngine {
           }
         }
       }
-    });
+    }, true);
   }
 
   private drawMidItems(g: CanvasRenderingContext2D, mid: Mid, MW: number, base: number, L: number, seed: number) {
@@ -599,8 +625,8 @@ export class RaceSceneEngine {
       case 'buildings': {
         const cols = this.look.time === 'day' ? ['#e9d8b8', '#e8c3a8', '#f1e7d0', '#d8c2a0', '#c9b7a0', '#efe0c8'] : this.look.time === 'overcast' ? ['#b8b0a2', '#a8a196', '#c4bcb0'] : ['#2a2340', '#231d38', '#302848'];
         let x = 0;
-        while (x < MW) {
-          const bw = L * (0.14 + r() * 0.18), bh = L * (0.18 + r() * 0.3);
+        for (const rw of rowFit(MW, () => L * (0.14 + r() * 0.18) + 2)) {
+          const bw = rw - 2, bh = L * (0.18 + r() * 0.3);
           g.fillStyle = cols[Math.floor(r() * cols.length)];
           g.fillRect(x, base - bh, bw, bh);
           g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(x, base - bh, bw, 3);
@@ -869,7 +895,8 @@ export class RaceSceneEngine {
           const gg = g.createLinearGradient(0, 0, 0, stH);
           gg.addColorStop(0, hexMix(pal.grass, '#000000', 0.1)); gg.addColorStop(1, pal.grass);
           g.fillStyle = gg;
-          g.beginPath(); g.moveTo(0, stH * 0.45); for (let x = 0; x <= stW; x += 20) g.lineTo(x, stH * (0.42 + 0.06 * Math.sin(x / 90))); g.lineTo(stW, stH); g.lineTo(0, stH); g.closePath(); g.fill();
+          const kb = cyc(stW, 90);
+          g.beginPath(); g.moveTo(0, stH * 0.45); for (let x = 0; x < stW; x += 20) g.lineTo(x, stH * (0.42 + 0.06 * Math.sin(x * kb))); g.lineTo(stW, stH * 0.42); g.lineTo(stW, stH); g.lineTo(0, stH); g.closePath(); g.fill();
           this.drawMidItems(g, 'trees', stW, stH * 0.46, L * 0.7, 81);
           for (let x = 2; x < stW; x += 3 + r() * 5) { const y = stH * (0.45 + r() * 0.4); g.fillStyle = crowdCol(r); g.globalAlpha = 0.6; g.fillRect(x, y, 2, 4); }
           g.globalAlpha = 1;
@@ -886,8 +913,8 @@ export class RaceSceneEngine {
         case 'street': {
           const fac = look.time === 'day' ? ['#f1dcc0', '#ead0b8', '#f4e6cc', '#e2c9a6', '#efd9c8', '#f6ead8'] : look.time === 'overcast' ? ['#bdb3a3', '#c8bfb0', '#aea595'] : ['#2b2445', '#241e3b', '#332b4f'];
           let x = 0;
-          while (x < stW) {
-            const bw = 70 + r() * 70, bh = stH * (0.75 + r() * 0.25);
+          for (const rw of rowFit(stW, () => 72 + r() * 70)) {
+            const bw = rw - 2, bh = stH * (0.75 + r() * 0.25);
             g.fillStyle = fac[Math.floor(r() * fac.length)];
             g.fillRect(x, stH - bh, bw, bh);
             g.fillStyle = 'rgba(0,0,0,0.18)'; g.fillRect(x, stH - bh, bw, 3);
@@ -935,8 +962,8 @@ export class RaceSceneEngine {
           g.fillStyle = 'rgba(255,255,255,0.12)';
           g.fillRect(0, roofH - 2, stW, 2);
           g.fillStyle = pal.standShade;
-          for (let x = 60; x < stW; x += classic ? 140 : 220) g.fillRect(x, roofH, classic ? 3 : 4, stH - roofH);
-          if (pal.lights) for (let x = 30; x < stW; x += 110) {
+          for (let x = 60, st = fit(stW, classic ? 140 : 220); x < stW; x += st) g.fillRect(x, roofH, classic ? 3 : 4, stH - roofH);
+          if (pal.lights) for (let x = 30, st = fit(stW, 110); x < stW; x += st) {
             const gl = g.createRadialGradient(x, roofH + 2, 0, x, roofH + 2, 26);
             gl.addColorStop(0, 'rgba(255,245,220,0.5)');
             gl.addColorStop(1, 'rgba(255,245,220,0)');
@@ -945,7 +972,7 @@ export class RaceSceneEngine {
           }
         }
       }
-    });
+    }, true);
   }
 
   // ------------------------------------------------ barrier, fence, run-off
@@ -977,15 +1004,16 @@ export class RaceSceneEngine {
       if (look.time !== 'day' && run !== 'grass') runCol = hexMix(runCol, '#000000', 0.45);
       g.fillStyle = runCol;
       g.fillRect(0, runY, fW, fH - runY);
-      if (run === 'stripes') { g.fillStyle = look.time === 'day' ? '#d6202a' : '#6b1a22'; for (let x = 0; x < fW; x += 60) { g.beginPath(); g.moveTo(x, runY); g.lineTo(x + 30, runY); g.lineTo(x + 50, fH); g.lineTo(x + 20, fH); g.closePath(); g.fill(); } }
+      if (run === 'stripes') { g.fillStyle = look.time === 'day' ? '#d6202a' : '#6b1a22'; for (let x = 0, st = fit(fW, 60); x < fW - 1; x += st) { g.beginPath(); g.moveTo(x, runY); g.lineTo(x + 30, runY); g.lineTo(x + 50, fH); g.lineTo(x + 20, fH); g.closePath(); g.fill(); } }
       if (run === 'gravel') for (let k = 0; k < 600; k++) { g.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.12)'; g.fillRect(r() * fW, runY + r() * (fH - runY), 1.5, 1.5); }
       g.fillStyle = 'rgba(0,0,0,0.25)';
       g.fillRect(0, runY, fW, 2);
 
       switch (look.barrier) {
         case 'hay': {
-          for (let x = 0; x < fW; x += L * 0.16) {
-            const w = L * 0.15, h = bH * 0.85, y = runY - h + 2;
+          const st = fit(fW, L * 0.16);
+          for (let x = 0; x < fW - 1; x += st) {
+            const w = st * 0.93, h = bH * 0.85, y = runY - h + 2;
             g.fillStyle = look.time === 'day' ? '#d9b65c' : hexMix('#d9b65c', '#000000', 0.45);
             g.beginPath(); g.roundRect(x, y, w, h, 4); g.fill();
             g.strokeStyle = 'rgba(120,80,20,0.5)'; g.lineWidth = 1;
@@ -995,11 +1023,12 @@ export class RaceSceneEngine {
         }
         case 'armco': {
           g.strokeStyle = pal.fence; g.lineWidth = 1;
-          for (let x = 0; x < fW; x += 9) { g.beginPath(); g.moveTo(x, bTop * 0.45); g.lineTo(x + 9, bTop); g.stroke(); }
-          let x = 20, i = 0;
-          while (x < fW) { const w = L * 0.8; if (r() < 0.7) board(x, bTop - bH * 0.9, w, bH * 0.7, i++); x += w + L * 0.3; }
+          const dg = fit(fW, 9);
+          for (let x = 0; x < fW - 1; x += dg) { g.beginPath(); g.moveTo(x, bTop * 0.45); g.lineTo(x + dg, bTop); g.stroke(); }
+          const slot = fit(fW, L * 1.1);
+          for (let x = 0, i = 0; x < fW - 1; x += slot) if (r() < 0.7) board(x + slot * 0.1, bTop - bH * 0.9, slot * 0.72, bH * 0.7, i++);
           g.fillStyle = '#6b6f76';
-          for (let px = 0; px < fW; px += L * 0.18) g.fillRect(px, bTop + bH * 0.2, 4, bH * 0.8);
+          for (let px = 0, st = fit(fW, L * 0.18); px < fW - 1; px += st) g.fillRect(px, bTop + bH * 0.2, 4, bH * 0.8);
           for (const yy of [0.3, 0.62]) {
             const ag = g.createLinearGradient(0, bTop + bH * yy, 0, bTop + bH * (yy + 0.22));
             ag.addColorStop(0, '#e6e9ee'); ag.addColorStop(1, '#8d939b');
@@ -1010,34 +1039,33 @@ export class RaceSceneEngine {
         }
         case 'wall': {
           g.strokeStyle = pal.fence; g.lineWidth = 1;
-          for (let x = 0; x < fW; x += 7) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 12, bTop); g.stroke(); g.beginPath(); g.moveTo(x + 12, 0); g.lineTo(x, bTop); g.stroke(); }
+          for (let x = 0, st = fit(fW, 7); x < fW - 1; x += st) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 12, bTop); g.stroke(); g.beginPath(); g.moveTo(x + 12, 0); g.lineTo(x, bTop); g.stroke(); }
           g.fillStyle = 'rgba(30,30,45,0.9)';
           for (let x = 0; x < fW; x += 100) g.fillRect(x, 0, 3, bTop);
           g.fillStyle = look.time === 'day' ? '#d4d6dc' : '#4a4a5a';
           g.fillRect(0, bTop, fW, bH);
-          let x = 0, i = 0;
-          while (x < fW) { const w = L * 1.1; if (r() < 0.6) board(x + 6, bTop + 3, w - 12, bH - 6, i++); else { g.fillStyle = '#c62828'; for (let k = 0; k < w; k += 24) g.fillRect(x + k, bTop + 3, 12, bH - 6); } x += w; }
+          const slot = fit(fW, L * 1.1);
+          for (let x = 0, i = 0; x < fW - 1; x += slot) {
+            if (r() < 0.6) board(x + 6, bTop + 3, slot - 12, bH - 6, i++);
+            else { g.fillStyle = '#c62828'; const bk = fit(slot, 24); for (let k = 0; k < slot - 1; k += bk) g.fillRect(x + k, bTop + 3, bk / 2, bH - 6); }
+          }
           break;
         }
         default: {
           g.strokeStyle = pal.fence; g.lineWidth = 1;
-          for (let x = 0; x < fW; x += 7) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 12, bTop); g.stroke(); g.beginPath(); g.moveTo(x + 12, 0); g.lineTo(x, bTop); g.stroke(); }
+          for (let x = 0, st = fit(fW, 7); x < fW - 1; x += st) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 12, bTop); g.stroke(); g.beginPath(); g.moveTo(x + 12, 0); g.lineTo(x, bTop); g.stroke(); }
           g.fillStyle = 'rgba(30,30,45,0.9)';
           for (let x = 0; x < fW; x += 130) g.fillRect(x, 0, 3, bTop);
           g.fillRect(0, 0, fW, 2);
           g.fillStyle = pal.barrier;
           g.fillRect(0, bTop, fW, bH);
-          let x = 0, i = 0;
-          while (x < fW) {
-            const label = boards[i % boards.length];
-            const bw = Math.max(L * 0.9, label.length * bH * 0.42 + bH);
-            board(x + 2, bTop + 2, bw - 4, bH - 4, i);
-            x += bw;
-            i++;
-          }
+          let n = 0;
+          const widths = rowFit(fW, () => Math.max(L * 0.9, boards[n++ % boards.length].length * bH * 0.42 + bH));
+          let x = 0;
+          widths.forEach((bw, i) => { board(x + 2, bTop + 2, bw - 4, bH - 4, i); x += bw; });
         }
       }
-    });
+    }, true);
   }
 
   // ---------------------------------------------------------------- frame loop
@@ -1083,7 +1111,7 @@ export class RaceSceneEngine {
     const accel = (this.v - this.prevV) / Math.max(dt, 1e-3);
     this.prevV = this.v;
     this.pitch += ((-accel * 0.0016) - this.pitch) * Math.min(1, dt * 6);
-    this.pitch = Math.max(-0.05, Math.min(0.05, this.pitch));
+    this.pitch = Math.max(-0.03, Math.min(0.04, this.pitch));
     this.scroll += this.v * dt;
     this.wheelAngle += (this.v * dt) / 0.36;
     const surgeTarget = Math.max(-0.02, Math.min(0.09, accel * 0.0022));
@@ -1321,10 +1349,10 @@ export class RaceSceneEngine {
     const off = ((this.scroll * this.ppm * factor) % w + w) % w;
     const pxPerFrame = (this.v * this.ppm * factor) / 60;
     const blur = blurred ? Math.min(1, Math.max(0, (pxPerFrame - 3) / 22)) : 0;
-    if (blur < 1) for (let x = -off - w; x < this.W + w; x += w) g.drawImage(tile, x, y, w, h);
+    if (blur < 1) for (let x = -off - w; x < this.W + w; x += w) g.drawImage(tile, x, y, w + 1, h);
     if (blur > 0 && blurred) {
       g.globalAlpha = blur;
-      for (let x = -off - w; x < this.W + w; x += w) g.drawImage(blurred, x, y, w, h);
+      for (let x = -off - w; x < this.W + w; x += w) g.drawImage(blurred, x, y, w + 1, h);
       g.globalAlpha = 1;
     }
   }
@@ -1447,11 +1475,12 @@ export class RaceSceneEngine {
     g.fillStyle = '#e8c38f';
     g.fillRect(0, 0, W, H);
     g.globalCompositeOperation = 'source-over';
-    if (this.tGrain && !this.reduced) {
-      g.globalAlpha = 0.5 * strength;
-      const ox = Math.floor(Math.random() * 256), oy = Math.floor(Math.random() * 256);
+    if (this.tGrain) {
+      // grain shifts at film speed (12 fps), not every frame, so it reads as film rather than flicker
+      const f = this.reduced ? 0 : Math.floor(this.time * 12);
+      const ox = (f * 97) % 256, oy = (f * 61) % 256;
+      g.globalAlpha = 0.35 * strength;
       for (let x = -ox; x < W; x += 256) for (let y = -oy; y < H; y += 256) g.drawImage(this.tGrain, x, y);
-      if (Math.random() < 0.08 * strength) { g.globalAlpha = 0.25; g.fillStyle = '#f5ecd8'; g.fillRect(Math.random() * W, 0, 1, H); }
     }
     const vg = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
     vg.addColorStop(0, 'rgba(0,0,0,0)');
@@ -1655,7 +1684,7 @@ export class RaceSceneEngine {
     g.rotate(this.pitch + wob + nose);
     g.translate(-(x0 + d.rear.x * s), -this.carGround);
     g.translate(x0, y0 + (this.flat ? d.rear.r * s * 0.12 : 0));
-    d.draw(g, s, this.livery, this.number, { drs: this.drs, noDriver: !!this.ejected });
+    d.draw(g, s, this.livery, this.number, { drs: this.drs, noDriver: !!this.ejected, helmet: this.kit ?? undefined });
     if (this.era === 'modern' && (this.v < 20 || this.redFlag > 0) && !reflection && Math.sin(this.time * 14) > 0) {
       g.globalCompositeOperation = 'lighter';
       const gl = g.createRadialGradient(62 * s, 168 * s, 0, 62 * s, 168 * s, 26 * s);
@@ -1669,9 +1698,9 @@ export class RaceSceneEngine {
       g.save();
       g.translate((d.head.x - 22) * s, (d.head.y + 2) * s);
       g.rotate(-0.6 - this.glove * 0.5 + Math.sin(this.time * 10) * 0.25 * this.glove);
-      g.fillStyle = this.livery.secondary;
+      g.fillStyle = (this.kit ?? this.livery).primary;
       g.fillRect(-6 * s, -80 * s * this.glove, 14 * s, 80 * s * this.glove);
-      g.fillStyle = this.livery.accent;
+      g.fillStyle = (this.kit ?? this.livery).accent;
       g.beginPath();
       g.arc(1 * s, -88 * s * this.glove, 13 * s, 0, Math.PI * 2);
       g.fill();
@@ -1680,12 +1709,16 @@ export class RaceSceneEngine {
     g.restore();
     const blur = Math.min(1, this.v / 35);
     const rx = x0 + d.rear.x * s, fx = x0 + d.front.x * s;
-    const lift = Math.sin(this.pitch) * (d.front.x - d.rear.x) * s;
+    // the front wheel follows the nose up a little on launch, and stays on the road under braking
+    const lift = Math.max(0, Math.sin(this.pitch)) * (d.front.x - d.rear.x) * s;
     const style = d.wheel;
     const compound = this.era === 'modern' ? undefined : null;
-    drawWheel(g, rx, this.carGround - d.rear.r * s + (this.flat ? d.rear.r * s * 0.18 : 0), d.rear.r * s, this.wheelAngle, blur, { flat: this.flat, style, compound });
-    drawWheel(g, fx, this.carGround - d.front.r * s + lift * 0.15 + (this.frontFlat ? d.front.r * s * 0.18 : 0), d.front.r * s, this.wheelAngle, blur, {
-      flat: this.frontFlat, style, compound,
+    // each wheel turns at its own rate (big old rear tyres turn slower than small fronts)
+    const spinOf = (r: number) => ({ angle: (this.wheelAngle * WHEEL_R) / r, v: (this.v * WHEEL_R) / r });
+    const rs = spinOf(d.rear.r), fs = spinOf(d.front.r);
+    drawWheel(g, rx, this.carGround - d.rear.r * s + (this.flat ? d.rear.r * s * 0.18 : 0), d.rear.r * s, rs.angle, blur, { flat: this.flat, style, compound, v: rs.v });
+    drawWheel(g, fx, this.carGround - d.front.r * s - lift * 0.5 + (this.frontFlat ? d.front.r * s * 0.18 : 0), d.front.r * s, fs.angle, blur, {
+      flat: this.frontFlat, style, compound, v: fs.v,
       glow: this.run && this.run.kind !== 'none' && this.run.t > this.run.dur - 1 && this.v > 25 ? 0.8 : 0,
     });
     g.restore();
@@ -1700,7 +1733,7 @@ export class RaceSceneEngine {
     g.fillStyle = 'rgba(0,0,0,0.35)';
     const hgt = Math.max(0, this.carGround - e.y);
     g.beginPath(); g.ellipse(e.x, this.carGround + 2, this.carLen * 0.08 * (1 - Math.min(0.7, hgt / this.carLen)), this.carLen * 0.015, 0, 0, Math.PI * 2); g.fill();
-    drawDriverFigure(g, e.x, e.y, s * 1.35, e.rot, this.livery, this.era, pose, e.t);
+    drawDriverFigure(g, e.x, e.y, s * 1.35, e.rot, this.kit ?? this.livery, this.era, pose, e.t);
     if (e.state !== 'air') {
       const hx = e.x, hy = e.y - 104 * s * 1.35;
       for (let k = 0; k < 3; k++) {

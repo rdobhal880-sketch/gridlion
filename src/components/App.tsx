@@ -7,6 +7,7 @@ import { dayIndexAt, dayIndexForDate } from '@/lib/daily/schedule';
 import { configureAudio, unlockAudio } from '@/lib/client/audio';
 import { useReducedMotion, useSettings } from '@/lib/client/settings';
 import { useGarage } from '@/lib/client/garage';
+import { fetchGrid } from '@/lib/client/api';
 import Menu from './Menu';
 import Archive from './Archive';
 import RaceScene from './RaceScene';
@@ -47,6 +48,16 @@ export default function App() {
   const [today, setToday] = useState<number | null>(null);
 
   useEffect(() => { settings.hydrate(); hydrateGarage(); setToday(dayIndexAt(Date.now())); }, [settings, hydrateGarage]);
+  // Garages saved before drivers wore their own team's kit: look the driver up once.
+  const garage = useGarage((s) => s.garage);
+  const saveGarage = useGarage((s) => s.save);
+  useEffect(() => {
+    if (!garage || garage.driverTeamId) return;
+    fetchGrid().then((g) => {
+      const d = g.drivers.find((x) => x.id === garage.driverId);
+      saveGarage({ ...garage, driverTeamId: d?.teamId ?? garage.teamId, nat: d?.nat });
+    }).catch(() => { /* try again next visit */ });
+  }, [garage, saveGarage]);
   useEffect(() => { configureAudio({ enabled: settings.sound, volume: settings.volume }); }, [settings.sound, settings.volume]);
   useEffect(() => { document.documentElement.classList.toggle('reduce-motion', reduced); }, [reduced]);
   useEffect(() => {

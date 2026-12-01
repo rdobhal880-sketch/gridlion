@@ -111,8 +111,8 @@ export const DAILY_SECONDS_PER_PROMPT = 25;
 export const SECONDS_BY_MODE = { normal: 30, niche: 25 } as const;
 export const secondsFor = (mode: 'normal' | 'niche'): number => SECONDS_BY_MODE[mode] ?? DAILY_SECONDS_PER_PROMPT;
 
-/** Red Flag rule: an answer can't be reused on another prompt the same day. */
-export const RED_FLAG_RULE = true;
+/** Reuse rule: when true, an answer can't score again on another question the same day. Off: reuse freely. */
+export const RED_FLAG_RULE = false;
 
 /** Unlimited: number of timeouts before you're retired. */
 export const UNLIMITED_STRIKES = 3;

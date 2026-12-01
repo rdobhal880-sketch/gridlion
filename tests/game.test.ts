@@ -193,9 +193,8 @@ describe('stages', () => {
     const o = play('d-team', { team: 'williams' }, 'Latifi');
     expect(o.status === 'ok' && o.badges).toContain('undercut');
   });
-  it('Red Flag: an answer already used today', () => {
-    const o = play('d-team', { team: 'ferrari' }, 'Hamilton', null, new Set(['driver:lewis-hamilton']));
-    expect(o.status).toBe('redflag');
+  it('the same answer can score again on another question the same day', () => {
+    expect(okId(play('d-team', { team: 'ferrari' }, 'Hamilton', null, new Set(['driver:lewis-hamilton'])))).toBe('lewis-hamilton');
     expect(okId(play('d-team', { team: 'ferrari' }, 'Hamilton', null, new Set(['constructor:lewis-hamilton'])))).toBe('lewis-hamilton');
   });
   it('observed player counts replace estimates once there is enough data', () => {

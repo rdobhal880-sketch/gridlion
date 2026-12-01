@@ -49,12 +49,12 @@ describe('server: what the browser can see', () => {
     const wrong = checkAnswer({ mode: 'normal', date: PAST, index: 0, input: 'zzzzqqq', used: [] });
     expect(wrong).toEqual({ status: 'unknown' });
   });
-  it('the Red Flag rule uses the keys the client sends back', () => {
+  it('an answer already used today still scores', () => {
     const item = (puzzleForDay(POOLS, 14, 'normal').prompts as DailyPoolItem[])[0];
     const first = checkAnswer({ mode: 'normal', date: PAST, index: 0, input: item.gem.name });
     if (first.status !== 'ok') return;
     const again = checkAnswer({ mode: 'normal', date: PAST, index: 0, input: item.gem.name, used: [first.key] });
-    expect(again.status).toBe('redflag');
+    expect(again.status).toBe('ok');
   });
   it('bad input is rejected or trimmed', () => {
     expect(() => checkAnswer({ mode: 'normal', index: 9, input: 'x' })).toThrow('Bad prompt index');

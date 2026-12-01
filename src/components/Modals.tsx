@@ -63,7 +63,7 @@ const STEPS: { title: string; body: ReactNode }[] = [
   },
   {
     title: 'Your car, your driver',
-    body: 'Before your first race you pick a team and a driver from the current grid. Every answer sends your car down the road, and your driver reacts. Pick any circuit from F1 history for the background; old ones bring their era’s car and kit. Each question has one hidden gem: find it for a Grand Slam. Run out of time and it’s a red flag.',
+    body: 'Before your first race you pick a team and a driver from the current grid. Every answer sends your car down the road, and your driver reacts. Pick any circuit from F1 history for the background; old ones bring their era’s car and kit. Each question has one hidden gem: find it for a Grand Slam. The same name can score on more than one question. Run out of time and it’s a red flag.',
   },
 ];
 

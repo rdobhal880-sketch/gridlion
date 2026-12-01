@@ -1,256 +1,303 @@
 'use client';
-import { AnimatePresence, motion, type TargetAndTransition } from 'motion/react';
-import { useId } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Emotion } from '@/lib/game/tiers.config';
 import type { Livery } from '@/lib/teams';
 import type { Era } from '@/lib/scene/looks';
 
 export type CamMood = Emotion | 'focused' | 'nervous';
 
+/*
+ * PIXEL DRIVER — a 40×44 pixel-art driver, from the chest up, in their own team's race suit and
+ * helmet colours, with their national flag and race number on the suit. Faces stay behind the
+ * balaclava and visor (no likenesses); the driver acts out every answer with frame animation.
+ *
+ * The sprite is built in code from parts (torso, helmet for the era, eyes, brows, arms, props),
+ * then drawn as merged runs of <rect>s with crisp edges.
+ */
+const GW = 40;
+const GH = 44;
+type Grid = (string | null)[][];
 type P = [number, number];
-interface Pose { l: [P, P]; r: [P, P]; wheel?: boolean }
-/** Arm poses: [elbow, hand] for each arm. Shoulders are fixed at (42,126) and (118,126). */
-const POSES: Record<CamMood, Pose> = {
-  focused: { l: [[30, 152], [54, 146]], r: [[130, 152], [106, 146]], wheel: true },
-  nervous: { l: [[30, 152], [54, 146]], r: [[130, 152], [106, 146]], wheel: true },
-  gutted: { l: [[24, 120], [48, 86]], r: [[136, 120], [112, 86]] },
-  meh: { l: [[24, 142], [20, 110]], r: [[136, 142], [140, 110]] },
-  pleased: { l: [[30, 152], [50, 160]], r: [[140, 128], [128, 98]] },
-  ecstatic: { l: [[20, 98], [34, 40]], r: [[140, 98], [126, 40]] },
-  legendary: { l: [[18, 66], [64, 16]], r: [[142, 66], [96, 16]] },
-  frustrated: { l: [[30, 152], [48, 154]], r: [[138, 110], [102, 54]] },
-  dazed: { l: [[32, 150], [42, 162]], r: [[128, 150], [118, 162]] },
-};
-const SH_L: P = [42, 126];
-const SH_R: P = [118, 126];
-const arm = (s: P, [e, h]: [P, P]) => `M${s[0]} ${s[1]} Q${e[0]} ${e[1]} ${h[0]} ${h[1]}`;
 
-const HEAD: Record<CamMood, TargetAndTransition> = {
-  focused: { y: [0, -1, 0], rotate: 0, transition: { duration: 2.6, repeat: Infinity, ease: 'easeInOut' } },
-  nervous: { x: [0, -1.2, 1.2, 0], rotate: 0, transition: { duration: 0.35, repeat: Infinity } },
-  gutted: { rotate: 9, y: 6, x: 0, transition: { type: 'spring', stiffness: 120, damping: 12 } },
-  meh: { rotate: -6, y: 1, transition: { type: 'spring', stiffness: 160, damping: 14 } },
-  pleased: { y: [0, 3, 0, 2, 0], rotate: [0, 3, 0], transition: { duration: 0.9 } },
-  ecstatic: { rotate: [0, -6, 6, -4, 0], y: 0, transition: { duration: 1.2 } },
-  legendary: { rotate: [0, -4, 4, 0], y: -2, transition: { duration: 1.4 } },
-  frustrated: { x: [0, -4, 4, -3, 3, 0], rotate: [0, -3, 3, 0], transition: { duration: 0.6 } },
-  dazed: { rotate: [-7, 7, -7], x: [-2, 2, -2], y: 3, transition: { duration: 1.8, repeat: Infinity, ease: 'easeInOut' } },
-};
-const BODY: Partial<Record<CamMood, TargetAndTransition>> = {
-  ecstatic: { y: [0, -10, 0, -8, 0, -5, 0], transition: { duration: 1.4, ease: 'easeOut' } },
-  legendary: { y: [0, -9, 0, -7, 0], transition: { duration: 1.6, repeat: 1, ease: 'easeOut' } },
-  meh: { y: [0, -4, 0], transition: { duration: 0.7 } },
+function shade(hex: string, amt: number): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const f = (c: number) => Math.max(0, Math.min(255, Math.round(amt < 0 ? c * (1 + amt) : c + (255 - c) * amt)));
+  return `#${[f((n >> 16) & 255), f((n >> 8) & 255), f(n & 255)].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function lum(hex: string): number {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return 0.5;
+  const n = parseInt(m[1], 16);
+  return (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+}
+
+// 3×5 digits for the race number
+const DIGITS: Record<string, string[]> = {
+  '0': ['###', '#.#', '#.#', '#.#', '###'], '1': ['.#.', '##.', '.#.', '.#.', '###'], '2': ['###', '..#', '###', '#..', '###'],
+  '3': ['###', '..#', '.##', '..#', '###'], '4': ['#.#', '#.#', '###', '..#', '..#'], '5': ['###', '#..', '###', '..#', '###'],
+  '6': ['###', '#..', '###', '#.#', '###'], '7': ['###', '..#', '.#.', '.#.', '.#.'], '8': ['###', '#.#', '###', '#.#', '###'],
+  '9': ['###', '#.#', '###', '..#', '###'],
 };
 
-/** Eyes and brows on the fireproof balaclava, seen through the raised visor. */
-function Face({ mood, gold }: { mood: CamMood; gold: string }) {
-  const ink = '#17152e';
-  const brow = { stroke: ink, strokeWidth: 2.6, strokeLinecap: 'round' as const, fill: 'none' };
-  const eyeLine = { stroke: ink, strokeWidth: 2.8, strokeLinecap: 'round' as const, fill: 'none' };
+// 6×3 national flags (r red, w white, b blue, y yellow, g green, k black, l light blue, o orange)
+const FLAG_COL: Record<string, string> = { r: '#d7262e', w: '#f5f5f5', b: '#1f3f9a', y: '#f2c200', g: '#16904a', k: '#151515', l: '#6db3e8', o: '#f28c28' };
+const FLAGS: Record<string, string[]> = {
+  'united-kingdom': ['bwrrwb', 'rrrrrr', 'bwrrwb'], netherlands: ['rrrrrr', 'wwwwww', 'bbbbbb'], monaco: ['rrrrrr', 'rrrrrr', 'wwwwww'],
+  spain: ['rrrrrr', 'yyyyyy', 'rrrrrr'], mexico: ['ggwwrr', 'ggwwrr', 'ggwwrr'], italy: ['ggwwrr', 'ggwwrr', 'ggwwrr'], france: ['bbwwrr', 'bbwwrr', 'bbwwrr'],
+  belgium: ['kkyyrr', 'kkyyrr', 'kkyyrr'], ireland: ['ggwwoo', 'ggwwoo', 'ggwwoo'], germany: ['kkkkkk', 'rrrrrr', 'yyyyyy'], austria: ['rrrrrr', 'wwwwww', 'rrrrrr'],
+  australia: ['bwrbbb', 'bbbbwb', 'bbwbbb'], 'new-zealand': ['bwrbbb', 'bbbbrb', 'bbbrbb'], canada: ['rwwwwr', 'rwrrwr', 'rwwwwr'], thailand: ['rrrrrr', 'bbbbbb', 'rrrrrr'],
+  japan: ['wwwwww', 'wwrrww', 'wwwwww'], china: ['ryrrrr', 'rrrrrr', 'rrrrrr'], finland: ['wbwwww', 'bbbbbb', 'wbwwww'], sweden: ['bybbbb', 'yyyyyy', 'bybbbb'],
+  denmark: ['rwrrrr', 'wwwwww', 'rwrrrr'], switzerland: ['rrwwrr', 'rwwwwr', 'rrwwrr'], brazil: ['ggyygg', 'gybbyg', 'ggyygg'], argentina: ['llllll', 'wwwyww', 'llllll'],
+  'united-states-of-america': ['bbrrrr', 'bbwwww', 'rrrrrr'], poland: ['wwwwww', 'rrrrrr', 'rrrrrr'], russia: ['wwwwww', 'bbbbbb', 'rrrrrr'],
+  colombia: ['yyyyyy', 'bbbbbb', 'rrrrrr'], venezuela: ['yyyyyy', 'bbbbbb', 'rrrrrr'], portugal: ['ggrrrr', 'gyrrrr', 'ggrrrr'], hungary: ['rrrrrr', 'wwwwww', 'gggggg'],
+  india: ['oooooo', 'wwbbww', 'gggggg'], indonesia: ['rrrrrr', 'wwwwww', 'wwwwww'], 'south-africa': ['grrrrr', 'yggggg', 'gbbbbb'],
+};
+
+interface Kit { suit: string; suitShade: string; panel: string; accent: string; helmet: string; helmetShade: string; helmetHi: string; glove: string; gloveShade: string }
+interface Run { color: string; x: number; y: number; w: number; o?: number }
+
+function build(mood: CamMood, era: Era, f: number, kit: Kit, number: string, nat: string | undefined, glow: string): Run[] {
+  const g: Grid = Array.from({ length: GH }, () => Array<string | null>(GW).fill(null));
+  const bg: Grid = Array.from({ length: GH }, () => Array<string | null>(GW).fill(null));
+  const OUT = '#07061a';
+  const set = (x: number, y: number, c: string, layer = g) => { const X = Math.round(x), Y = Math.round(y); if (X >= 0 && X < GW && Y >= 0 && Y < GH) layer[Y][X] = c; };
+  const rect = (x0: number, y0: number, w: number, h: number, c: string) => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) set(x, y, c); };
+  const disc = (cx: number, cy: number, r: number, c: string, layer = g) => { for (let y = Math.floor(cy - r); y <= cy + r; y++) for (let x = Math.floor(cx - r); x <= cx + r; x++) if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r + 0.3) set(x, y, c, layer); };
+  const pattern = (x0: number, y0: number, rows: string[], map: Record<string, string>) => rows.forEach((row, dy) => [...row].forEach((ch, dx) => { if (map[ch]) set(x0 + dx, y0 + dy, map[ch]); }));
+  const line = (a: P, b: P, r: number, c: string) => {
+    const steps = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) * 2 || 1;
+    for (let i = 0; i <= steps; i++) disc(a[0] + ((b[0] - a[0]) * i) / steps, a[1] + ((b[1] - a[1]) * i) / steps, r, c);
+  };
+
+  disc(20, 27, 19.5, glow, bg);
+  const old = era === '50s' || era === '60s';
+  const retro = era === '70s' || era === '80s';
+
+  // ---------------------------------------------------------- torso: race suit in the team's colours
+  for (let y = 31; y < GH; y++) {
+    const hw = Math.min(19, 9 + (y - 31) * 1.6);
+    for (let x = Math.ceil(20 - hw); x < 20 + hw; x++) {
+      const edge = x < 20 - hw + 1 || x >= 20 + hw - 1;
+      const panel = x < 20 - hw + 4 || x >= 20 + hw - 4;
+      set(x, y, edge ? OUT : panel ? kit.panel : y >= 41 ? kit.suitShade : kit.suit);
+    }
+  }
+  if (retro) { rect(6, 34, 28, 1, kit.panel); rect(5, 35, 30, 1, kit.accent); }
+  else if (!old) rect(8, 34, 24, 1, kit.accent);
+  if (era === 'modern' || era === '90s') { rect(14, 30, 12, 2, '#1c1b24'); rect(15, 32, 10, 1, '#1c1b24'); }
+  else { rect(16, 31, 3, 2, '#f3efe4'); rect(21, 31, 3, 2, '#f3efe4'); }
+  // national flag + race number on the chest
+  const flag = (nat && FLAGS[nat]) || null;
+  rect(10, 36, 8, 5, OUT);
+  if (flag) pattern(11, 37, flag, FLAG_COL); else rect(11, 37, 6, 3, '#9aa0a8');
+  rect(22, 36, 9, 7, OUT);
+  rect(23, 37, 7, 5, '#100e2a');
+  const digits = number.replace(/\D/g, '').slice(0, 2);
+  const ink = { '#': lum(kit.accent) > 0.4 ? kit.accent : '#ffffff' };
+  if (digits.length === 1) pattern(25, 37, DIGITS[digits], ink);
+  else if (digits.length === 2) { pattern(23, 37, DIGITS[digits[0]], ink); pattern(27, 37, DIGITS[digits[1]], ink); }
+
+  // ---------------------------------------------------------- head: helmet of the era
+  const bob = mood === 'pleased' ? f % 2 : mood === 'gutted' ? 2 : mood === 'dazed' ? f % 2 : mood === 'ecstatic' || mood === 'legendary' ? -(f % 2) : 0;
+  const sway = mood === 'frustrated' ? (f % 2 ? 1 : -1) : mood === 'dazed' ? (f % 4 < 2 ? -1 : 1) : 0;
+  const hx = (x: number) => x + sway;
+  const hy = (y: number) => y + bob;
+  const inHelmet = (x: number, y: number) => {
+    const cy = 20.5, r = 11.2;
+    let hw: number;
+    if (y < 21) { const d = y + 0.5 - cy; hw = r * r - d * d > 0 ? Math.sqrt(r * r - d * d) : -1; }
+    else hw = y <= 26 ? r : r - (y - 26) * 1.15;
+    return y >= 9 && y <= 31 && hw > 0 && Math.abs(x + 0.5 - 20) <= hw;
+  };
+  const shell = (x: number, y: number) => (old ? inHelmet(x, y) && y <= 15 : inHelmet(x, y));
+  for (let y = 8; y <= 32; y++) for (let x = 6; x < 34; x++) {
+    if (!shell(x, y)) continue;
+    const edge = !shell(x - 1, y) || !shell(x + 1, y) || !shell(x, y - 1) || !shell(x, y + 1);
+    const base = era === '50s' ? '#6b4a2e' : old ? kit.accent : kit.helmet;
+    const dark = era === '50s' ? '#4a3220' : old ? shade(kit.accent, -0.3) : kit.helmetShade;
+    const hi = era === '50s' ? '#8a6444' : old ? shade(kit.accent, 0.35) : kit.helmetHi;
+    let c = base;
+    if (x >= 25) c = dark;
+    if (x <= 13 && y >= 12 && y <= 17) c = hi;
+    set(hx(x), hy(y), edge ? OUT : c);
+  }
+  if (old) {
+    // cloth hood, goggles and scarf (open-face era)
+    for (let y = 15; y <= 31; y++) for (let x = 11; x <= 28; x++) {
+      const corner = (y >= 29 && (x <= 12 || x >= 27)) || (y === 31 && (x <= 13 || x >= 26));
+      if (corner) continue;
+      const edge = x === 11 || x === 28 || y === 31 || (y >= 29 && (x === 13 || x === 26));
+      set(hx(x), hy(y), edge ? OUT : '#efe6d2');
+    }
+    if (era === '60s') rect(hx(19), hy(9), 2, 6, kit.helmet);
+    rect(hx(10), hy(18), 20, 2, '#2b2b2b');
+    for (const lx of [13, 22]) { rect(hx(lx), hy(17), 6, 5, OUT); rect(hx(lx + 1), hy(18), 4, 3, '#cfe9f5'); }
+    rect(hx(12), hy(24), 16, 6, '#f7f3e8');
+    rect(hx(12), hy(24), 16, 1, OUT);
+    rect(hx(14), hy(26), 12, 1, '#d9d1bf');
+  } else {
+    for (let x = 6; x < 34; x++) for (const y of [11, 12]) if (inHelmet(x, y) && inHelmet(x - 1, y) && inHelmet(x + 1, y)) set(hx(x), hy(y), kit.accent);
+    if (retro) for (let x = 6; x < 34; x++) if (inHelmet(x, 14) && inHelmet(x - 1, 14) && inHelmet(x + 1, 14)) set(hx(x), hy(14), kit.panel);
+    const ox0 = retro ? 13 : 12, ox1 = retro ? 26 : 27, oy0 = retro ? 18 : 17, oy1 = retro ? 23 : 24;
+    rect(hx(ox0 - 1), hy(oy0 - 2), ox1 - ox0 + 3, 2, '#15122c');
+    rect(hx(ox0 + 1), hy(oy0 - 2), 4, 1, '#5a5480');
+    for (let y = oy0 - 1; y <= oy1 + 1; y++) for (let x = ox0 - 1; x <= ox1 + 1; x++) {
+      if ((y === oy0 - 1 || y === oy1 + 1) && (x === ox0 - 1 || x === ox1 + 1)) continue;
+      const rim = y === oy0 - 1 || y === oy1 + 1 || x === ox0 - 1 || x === ox1 + 1;
+      set(hx(x), hy(y), rim ? OUT : '#e9e6f2');
+    }
+    for (let x = 6; x < 34; x++) for (const y of [27, 28]) if (inHelmet(x, y) && inHelmet(x - 1, y) && inHelmet(x + 1, y)) set(hx(x), hy(y), kit.panel);
+  }
+
+  // ---------------------------------------------------------- face (eyes + brows on the balaclava)
+  const INK = '#17152e';
+  const eyeY = 19;
+  const L = 14, R = 23;
+  const eye = (x0: number, rows: string[]) => pattern(hx(x0), hy(eyeY), rows, { e: INK, w: '#ffffff', Y: '#ffd60a' });
+  const brow = (pts: P[]) => pts.forEach(([x, y]) => set(hx(x), hy(y - (old ? 2 : 0)), old ? '#3a2a1a' : INK));
+  const OPEN = f % 12 === 11 ? ['..', '..', 'ee'] : ['we', 'ee', 'ee'];
   switch (mood) {
     case 'gutted':
-      return (<g><path d="M61 67 L74 61" {...brow} /><path d="M99 67 L86 61" {...brow} /><path d="M64 76 Q69 72 74 76" {...eyeLine} /><path d="M86 76 Q91 72 96 76" {...eyeLine} /></g>);
+      brow([[14, 18], [15, 18], [16, 17], [25, 18], [24, 18], [23, 17]]);
+      eye(L, ['...', 'eee', 'e.e']); eye(R, ['...', 'eee', 'e.e']);
+      set(26, 23 + bob + (f % 3) * 2, '#7dd3fc'); set(26, 24 + bob + (f % 3) * 2, '#7dd3fc');
+      break;
     case 'meh':
-      return (<g><path d="M62 66 H74" {...brow} /><path d="M86 63 L98 65" {...brow} /><ellipse cx="69" cy="74" rx="3.4" ry="2.4" fill={ink} /><ellipse cx="91" cy="74" rx="3.4" ry="2.4" fill={ink} /><path d="M64 72 H74 M86 72 H96" stroke="#e9e6f2" strokeWidth="2" /></g>);
+      brow([[14, 18], [15, 18], [16, 18], [23, 18], [24, 17], [25, 17]]);
+      eye(L, ['...', 'eee', '...']); eye(R, ['...', 'eee', '...']);
+      break;
     case 'pleased':
-      return (<g><path d="M62 64 Q68 60 74 62" {...brow} /><path d="M98 64 Q92 60 86 62" {...brow} /><path d="M63 76 Q69 69 75 76" {...eyeLine} /><path d="M85 76 Q91 69 97 76" {...eyeLine} /></g>);
+      brow([[14, 17], [15, 17], [16, 17], [23, 17], [24, 17], [25, 17]]);
+      eye(L, ['...', '.e.', 'e.e']); eye(R, ['...', '.e.', 'e.e']);
+      break;
     case 'ecstatic':
-      return (<g><path d="M61 62 Q68 57 75 60" {...brow} /><path d="M99 62 Q92 57 85 60" {...brow} /><circle cx="69" cy="74" r="5" fill={ink} /><circle cx="91" cy="74" r="5" fill={ink} /><circle cx="71" cy="72" r="1.7" fill="#fff" /><circle cx="93" cy="72" r="1.7" fill="#fff" /></g>);
-    case 'legendary': {
-      const star = (x: number, y: number) => `M${x} ${y - 6.5} l1.9 4.2 4.6 .5 -3.4 3.1 .9 4.6 -4 -2.3 -4 2.3 .9 -4.6 -3.4 -3.1 4.6 -.5z`;
-      return (<g><path d="M61 61 Q68 56 75 59" {...brow} /><path d="M99 61 Q92 56 85 59" {...brow} /><path d={star(69, 75)} fill={gold} stroke="#b45309" strokeWidth=".8" /><path d={star(91, 75)} fill={gold} stroke="#b45309" strokeWidth=".8" /></g>);
-    }
+      brow([[14, 17], [15, 17], [16, 17], [23, 17], [24, 17], [25, 17]]);
+      eye(L, ['wee', 'eee', 'eee']); eye(R, ['wee', 'eee', 'eee']);
+      break;
+    case 'legendary':
+      brow([[14, 17], [15, 17], [16, 17], [23, 17], [24, 17], [25, 17]]);
+      eye(L, ['.Y.', 'YYY', '.Y.']); eye(R, ['.Y.', 'YYY', '.Y.']);
+      break;
     case 'frustrated':
-      return (<g><path d="M61 62 L75 68" {...brow} strokeWidth={3} /><path d="M99 62 L85 68" {...brow} strokeWidth={3} /><ellipse cx="69" cy="75" rx="3.6" ry="2.2" fill={ink} /><ellipse cx="91" cy="75" rx="3.6" ry="2.2" fill={ink} /></g>);
-    case 'dazed': {
-      const spiral = (cx: number) => `M${cx} 74 m-1 0 a1 1 0 1 1 2 0 a2.5 2.5 0 1 1 -4 0 a4 4 0 1 1 7 0`;
-      return (
-        <g>
-          <path d="M62 65 L74 62" {...brow} /><path d="M86 66 L98 68" {...brow} />
-          <motion.g animate={{ rotate: 360 }} transition={{ duration: 1.6, repeat: Infinity, ease: 'linear' }} style={{ transformOrigin: '69px 74px' }}><path d={spiral(69)} {...eyeLine} strokeWidth={2} /></motion.g>
-          <motion.g animate={{ rotate: -360 }} transition={{ duration: 1.6, repeat: Infinity, ease: 'linear' }} style={{ transformOrigin: '91px 74px' }}><path d={spiral(91)} {...eyeLine} strokeWidth={2} /></motion.g>
-        </g>
-      );
+      brow([[14, 17], [15, 17], [15, 18], [16, 18], [25, 17], [24, 17], [24, 18], [23, 18]]);
+      eye(L, ['...', 'eee', '.e.']); eye(R, ['...', 'eee', '.e.']);
+      break;
+    case 'dazed':
+      brow([[14, 17], [15, 17], [16, 18], [23, 18], [24, 18], [25, 17]]);
+      eye(L, f % 2 ? ['e.e', '.e.', 'e.e'] : ['eee', 'e.e', 'eee']); eye(R, f % 2 ? ['eee', 'e.e', 'eee'] : ['e.e', '.e.', 'e.e']);
+      break;
+    case 'nervous': {
+      brow([[14, 18], [15, 18], [16, 17], [25, 18], [24, 18], [23, 17]]);
+      const dx = f % 2;
+      eye(L + dx, OPEN); eye(R + dx, OPEN);
+      set(31, 13 + (f % 3), '#7dd3fc'); set(31, 14 + (f % 3), '#7dd3fc');
+      break;
     }
-    case 'nervous':
-      return (
-        <g>
-          <path d="M62 66 L74 63" {...brow} /><path d="M98 66 L86 63" {...brow} />
-          <motion.g animate={{ x: [-2, 2, -2] }} transition={{ duration: 0.9, repeat: Infinity }}>
-            <ellipse cx="69" cy="74" rx="3.2" ry="4" fill={ink} /><ellipse cx="91" cy="74" rx="3.2" ry="4" fill={ink} />
-          </motion.g>
-        </g>
-      );
     default:
-      return (
-        <g>
-          <path d="M62 64 L74 66" {...brow} /><path d="M98 64 L86 66" {...brow} />
-          <motion.g animate={{ scaleY: [1, 1, 0.1, 1] }} transition={{ duration: 3.4, repeat: Infinity, times: [0, 0.92, 0.96, 1] }} style={{ transformOrigin: '80px 74px' }}>
-            <ellipse cx="69" cy="74" rx="3.2" ry="4.2" fill={ink} /><ellipse cx="91" cy="74" rx="3.2" ry="4.2" fill={ink} />
-          </motion.g>
-        </g>
-      );
+      brow([[14, 17], [15, 17], [16, 18], [25, 17], [24, 17], [23, 18]]);
+      eye(L + 1, OPEN); eye(R, OPEN);
   }
+
+  // ---------------------------------------------------------- arms and gloves
+  const SL: P = [8, 35], SR: P = [31, 35];
+  type Pose = { l: [P, P]; r: [P, P] };
+  const poses: Record<CamMood, Pose> = {
+    focused: { l: [[5, 41], [9, 38]], r: [[34, 41], [30, 38]] },
+    nervous: { l: [[5, 41], [9, 38]], r: [[34, 41], [30, 38]] },
+    gutted: { l: [[3, 30], [9, 23 + bob]], r: [[36, 30], [30, 23 + bob]] },
+    meh: { l: [[4, 38], [2, 30]], r: [[35, 38], [37, 30]] },
+    pleased: { l: [[6, 41], [10, 43]], r: [[37, 32], [34, 25 - (f % 2)]] },
+    ecstatic: f % 2 ? { l: [[2, 20], [6, 5]], r: [[37, 20], [33, 5]] } : { l: [[2, 22], [5, 8]], r: [[37, 22], [34, 8]] },
+    legendary: { l: [[3, 18], [14, 6 + bob]], r: [[36, 18], [25, 6 + bob]] },
+    frustrated: { l: [[5, 41], [10, 42]], r: [[36, 22], [27 + (f % 2), 9]] },
+    dazed: { l: [[6, 40], [11, 43]], r: [[33, 40], [28, 43]] },
+  };
+  const pose = poses[mood];
+  if (mood === 'focused' || mood === 'nervous') {
+    for (let y = 37; y < GH; y++) for (let x = 7; x <= 32; x++) {
+      if (y === 37 && (x <= 8 || x >= 31)) continue;
+      const edge = y === 37 || x === 7 || x === 32 || (y === 38 && (x === 8 || x === 31));
+      set(x, y, edge ? OUT : '#1b1a24');
+    }
+    rect(16, 38, 8, 3, OUT); rect(17, 39, 6, 1, '#2dd4bf');
+    set(11, 40, '#ff2d3d'); set(13, 41, '#facc15'); set(26, 41, '#22c55e'); set(28, 40, '#3b82f6');
+  }
+  const arms = [[SL, pose.l], [SR, pose.r]] as [P, [P, P]][];
+  for (const [sh, [el, hand]] of arms) { line(sh, el, 2, OUT); line(el, hand, 2, OUT); }
+  for (const [sh, [el, hand]] of arms) { line(sh, el, 1, kit.suit); line(el, hand, 1, kit.suit); }
+  for (const [, [, hand]] of arms) {
+    rect(hand[0] - 2, hand[1] - 2, 5, 5, OUT);
+    rect(hand[0] - 1, hand[1] - 1, 3, 3, kit.glove);
+    set(hand[0] + 1, hand[1] + 1, kit.gloveShade);
+  }
+  if (mood === 'pleased') { const [tx, ty] = pose.r[1]; rect(tx - 1, ty - 6, 3, 5, OUT); rect(tx, ty - 5, 1, 4, kit.glove); }
+
+  // ---------------------------------------------------------- props
+  const star = (x: number, y: number, c = '#ffd60a') => { set(x, y, c); set(x - 1, y, c); set(x + 1, y, c); set(x, y - 1, c); set(x, y + 1, c); };
+  if (mood === 'legendary') {
+    const cup = ['.oooooooo.', 'oYYYYYYYYo', 'oYwYYYYYYo', 'ooYYYYYYoo', '.oYYYYYYo.', '..ooYYoo..', '...oYYo...', '..oYYYYo..', '..oooooo..'];
+    pattern(15, -2 + bob, cup, { o: OUT, Y: '#ffd60a', w: '#fff7c2' });
+    if (f % 2) { star(5, 3); star(35, 12); } else { star(34, 3); star(4, 13); }
+  }
+  if (mood === 'ecstatic') { if (f % 2) { star(14, 3); star(27, 6); } else { star(13, 7); star(26, 2); } }
+  if (mood === 'dazed') {
+    const orbit: P[] = [[8, 7], [20, 4], [32, 7], [20, 9]];
+    for (let k = 0; k < 3; k++) { const [sx, sy] = orbit[(f + k) % 4]; star(sx + sway, sy + bob); }
+  }
+  if (mood === 'frustrated') {
+    const puff = (x: number, y: number, r: number) => disc(x, y, r, '#d7d7e4');
+    if (f % 2) { puff(10, 5, 2); puff(30, 3, 1.2); } else { puff(9, 2, 1.2); puff(30, 6, 2); }
+  }
+
+  // ---------------------------------------------------------- merge into horizontal runs
+  const runs: Run[] = [];
+  const push = (layer: Grid, o?: number) => {
+    for (let y = 0; y < GH; y++) {
+      let x = 0;
+      while (x < GW) {
+        const c = layer[y][x];
+        if (!c) { x++; continue; }
+        let w = 1;
+        while (x + w < GW && layer[y][x + w] === c) w++;
+        runs.push({ color: c, x, y, w, o });
+        x += w;
+      }
+    }
+  };
+  push(bg, 0.22);
+  push(g);
+  return runs;
 }
 
 /**
- * The player's driver, from the chest up, in their team's race suit and helmet colours, acting out
- * every answer (head in hands, a shrug, a thumbs-up, fists in the air, the trophy). Stylised on
- * purpose: no likenesses, logos or real helmet designs.
+ * The player's favourite driver as pixel art: their team's kit, their race number and national
+ * flag, the helmet of the track's era, and a reaction to every answer.
+ * `livery` is the DRIVER'S team colours (not necessarily the car's).
  */
-export default function DriverCam({ mood, livery, number, name, reduced, size, era = 'modern' }: {
-  mood: CamMood; livery: Livery; number: string; name: string; reduced: boolean; size?: number; era?: Era;
+export default function DriverCam({ mood, livery, number, name, reduced, size, era = 'modern', nat }: {
+  mood: CamMood; livery: Livery; number: string; name: string; reduced: boolean; size?: number; era?: Era; nat?: string;
 }) {
-  const old = era === '50s' || era === '60s';
-  const retro = era === '70s' || era === '80s';
-  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const pose = POSES[mood];
+  const [f, setF] = useState(0);
+  useEffect(() => {
+    if (reduced) { setF(0); return; }
+    const id = setInterval(() => setF((x) => (x + 1) % 120), mood === 'nervous' || mood === 'ecstatic' ? 220 : 320);
+    return () => clearInterval(id);
+  }, [mood, reduced]);
   const glow = mood === 'legendary' ? '#a855f7' : mood === 'ecstatic' ? '#22c55e' : mood === 'pleased' ? '#facc15' : mood === 'gutted' || mood === 'frustrated' || mood === 'dazed' ? '#ff2d3d' : livery.primary;
-  const glove = livery.accent;
-  const spring = reduced ? { duration: 0 } : { type: 'spring' as const, stiffness: 170, damping: 15 };
-  const id = (k: string) => `${k}-${uid}`;
+  const kit: Kit = useMemo(() => ({
+    suit: livery.primary, suitShade: shade(livery.primary, -0.22), panel: livery.secondary, accent: livery.accent,
+    helmet: livery.primary, helmetShade: shade(livery.primary, -0.3), helmetHi: shade(livery.primary, 0.35), glove: livery.accent, gloveShade: shade(livery.accent, -0.35),
+  }), [livery]);
+  const frame = reduced ? 0 : f;
+  const runs = useMemo(() => build(mood, era, frame, kit, number, nat, glow), [mood, era, frame, kit, number, nat, glow]);
   return (
     <figure className="m-0 flex flex-col items-center" aria-label={`${name}, ${mood}`}>
-      <div className={size ? 'relative' : 'relative aspect-square w-full'} style={size ? { width: size, height: size } : undefined}>
-        <svg viewBox="0 -6 160 172" width={size ?? '100%'} height={size ?? '100%'} aria-hidden="true" className="overflow-visible">
-          <defs>
-            <radialGradient id={id('bg')} cx="50%" cy="55%" r="55%">
-              <stop offset="0%" stopColor={glow} stopOpacity="0.5" />
-              <stop offset="100%" stopColor={glow} stopOpacity="0" />
-            </radialGradient>
-            <linearGradient id={id('suit')} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
-              <stop offset="60%" stopColor="#ffffff" stopOpacity="0" />
-              <stop offset="100%" stopColor="#000000" stopOpacity="0.25" />
-            </linearGradient>
-            <clipPath id={id('torso')}><path d="M14 166 C14 136 38 120 62 115 L98 115 C122 120 146 136 146 166 Z" /></clipPath>
-            <linearGradient id={id('helm')} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.35" />
-              <stop offset="45%" stopColor="#ffffff" stopOpacity="0" />
-              <stop offset="100%" stopColor="#000000" stopOpacity="0.3" />
-            </linearGradient>
-          </defs>
-          <circle cx="80" cy="88" r="76" fill={`url(#${id('bg')})`} />
-          {mood === 'legendary' && !reduced && (
-            <motion.g animate={{ rotate: 360 }} transition={{ duration: 9, repeat: Infinity, ease: 'linear' }} style={{ transformOrigin: '80px 80px' }} opacity="0.5">
-              {Array.from({ length: 12 }, (_, i) => <path key={i} d="M80 80 L76 2 L84 2 Z" fill="#c084fc" transform={`rotate(${i * 30} 80 80)`} />)}
-            </motion.g>
-          )}
-
-          <motion.g animate={reduced ? undefined : BODY[mood] ?? { y: 0 }}>
-            {/* race suit: team colours, side panels, shoulder stripe, collar, zip */}
-            <path d="M14 166 C14 136 38 120 62 115 L98 115 C122 120 146 136 146 166 Z" fill={livery.primary} />
-            <path d="M14 166 C14 146 22 132 36 124 L46 166 Z" fill={livery.secondary} />
-            <path d="M146 166 C146 146 138 132 124 124 L114 166 Z" fill={livery.secondary} />
-            <path d="M14 166 C14 136 38 120 62 115 L98 115 C122 120 146 136 146 166 Z" fill={`url(#${id('suit')})`} />
-            {retro && (
-              <g clipPath={`url(#${id('torso')})`}>
-                <rect x="10" y="138" width="140" height="7" fill={livery.secondary} />
-                <rect x="10" y="147" width="140" height="3.5" fill={livery.accent} />
-              </g>
-            )}
-            {era === '50s' && <path d="M64 116 L80 132 L72 116 Z M96 116 L80 132 L88 116 Z" fill="#f7f3e8" />}
-            {!old && <path d="M28 134 C46 122 114 122 132 134" stroke={livery.accent} strokeWidth="3.5" fill="none" strokeLinecap="round" />}
-            <path d="M80 122 V166" stroke="rgba(0,0,0,0.25)" strokeWidth="1.5" />
-            <rect x="96" y="138" width="22" height="13" rx="3" fill={livery.secondary} />
-            <text x="107" y="148.5" textAnchor="middle" fontFamily="'Barlow Condensed', sans-serif" fontWeight="800" fontSize="10" fill={livery.accent}>{number}</text>
-            {/* HANS device (modern era only) */}
-            {(era === 'modern' || era === '90s') && <path d="M54 118 Q80 104 106 118 L102 127 Q80 115 58 127 Z" fill="#1c1b24" />}
-
-            {/* steering wheel while concentrating */}
-            <AnimatePresence>
-              {pose.wheel && (
-                <motion.g key="wheel" initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 30, opacity: 0 }} transition={{ duration: reduced ? 0 : 0.3 }}>
-                  <path d="M44 140 Q80 131 116 140 L120 158 Q80 166 40 158 Z" fill="#15151c" stroke="#2a2935" strokeWidth="1.5" />
-                  <rect x="70" y="140" width="20" height="9" rx="2" fill="#0f766e" />
-                  <rect x="72" y="142" width="16" height="5" rx="1" fill="#2dd4bf" opacity="0.8" />
-                  {[[56, 150, '#ff2d3d'], [64, 154, '#facc15'], [96, 154, '#22c55e'], [104, 150, '#3b82f6']].map(([x, y, c]) => <circle key={`${x}`} cx={x as number} cy={y as number} r="2.2" fill={c as string} />)}
-                </motion.g>
-              )}
-            </AnimatePresence>
-
-            {/* helmet with the visor raised */}
-            <motion.g animate={reduced ? undefined : HEAD[mood]} style={{ transformOrigin: '80px 110px' }}>
-              {old ? (
-                <>
-                  {/* open-face era: cloth hood, a pudding-basin (50s leather) or shell helmet, goggles, scarf */}
-                  <rect x="48" y="56" width="64" height="54" rx="22" fill="#efe6d2" stroke="rgba(0,0,0,0.3)" strokeWidth="1.5" />
-                  <path d="M42 70 C42 44 59 30 80 30 C101 30 118 44 118 70 Z" fill={era === '50s' ? '#6b4a2e' : livery.accent} stroke="rgba(0,0,0,0.35)" strokeWidth="1.5" />
-                  {era === '50s' ? <path d="M58 66 H102" stroke="#4a3220" strokeWidth="3" /> : <path d="M80 30 V70" stroke={livery.primary} strokeWidth="7" />}
-                  <path d="M42 70 C42 44 59 30 80 30 C101 30 118 44 118 70 Z" fill={`url(#${id('helm')})`} />
-                  <rect x="42" y="71" width="76" height="6" rx="3" fill="#2b2b2b" />
-                  <circle cx="69" cy="75" r="10" fill="#d9eef7" stroke="#3a3a3a" strokeWidth="3" />
-                  <circle cx="91" cy="75" r="10" fill="#d9eef7" stroke="#3a3a3a" strokeWidth="3" />
-                  <g transform="translate(0 1)"><Face mood={mood} gold="#ffd60a" /></g>
-                  <path d="M63 70 q3 -2 6 -1 M85 70 q3 -2 6 -1" stroke="rgba(255,255,255,0.8)" strokeWidth="1.6" fill="none" strokeLinecap="round" />
-                  <path d="M50 92 Q80 84 110 92 L108 106 Q80 112 52 106 Z" fill="#f7f3e8" stroke="rgba(0,0,0,0.2)" strokeWidth="1" />
-                  <path d="M60 97 Q80 92 100 97" stroke="rgba(0,0,0,0.12)" strokeWidth="1.5" fill="none" />
-                </>
-              ) : (
-                <>
-                  <path d="M42 78 C42 46 59 30 80 30 C101 30 118 46 118 78 L118 94 C118 104 110 111 100 111 L60 111 C50 111 42 104 42 94 Z" fill={livery.primary} stroke="rgba(0,0,0,0.35)" strokeWidth="1.5" />
-                  <path d="M80 30 C69 30 61 35 56 43 L104 43 C99 35 91 30 80 30 Z" fill={livery.accent} />
-                  {retro && <rect x="42" y="47" width="76" height="6" fill={livery.secondary} />}
-                  <path d="M42 96 C55 91 105 91 118 96 L118 101 C105 97 55 97 42 101 Z" fill={livery.secondary} />
-                  <path d="M42 78 C42 46 59 30 80 30 C101 30 118 46 118 78 L118 94 C118 104 110 111 100 111 L60 111 C50 111 42 104 42 94 Z" fill={`url(#${id('helm')})`} />
-                  {/* face opening: balaclava + eyes (a narrower slot on 70s/80s helmets) */}
-                  <rect x={retro ? 55 : 52} y={retro ? 61 : 58} width={retro ? 50 : 56} height={retro ? 24 : 29} rx={retro ? 11 : 13} fill="#e9e6f2" stroke="rgba(0,0,0,0.45)" strokeWidth="2" />
-                  <Face mood={mood} gold="#ffd60a" />
-                  <rect x="49" y={retro ? 50 : 46} width="62" height={retro ? 10 : 12} rx="6" fill="#14122b" opacity="0.92" />
-                  <path d={`M56 ${retro ? 53 : 50} H84`} stroke="rgba(255,255,255,0.35)" strokeWidth="2" strokeLinecap="round" />
-                  <text x="80" y="107" textAnchor="middle" fontFamily="'Barlow Condensed', sans-serif" fontWeight="800" fontSize="11" fill={livery.accent}>{number}</text>
-                </>
-              )}
-              {mood === 'gutted' && !reduced && (
-                <motion.path d="M95 80 q3 5 0 8 q-3 -3 0 -8z" fill="#7dd3fc" initial={{ y: 0, opacity: 0 }} animate={{ y: [0, 0, 16], opacity: [0, 1, 0] }} transition={{ duration: 1.6, repeat: 2, delay: 0.5 }} />
-              )}
-              {mood === 'nervous' && !reduced && (
-                <motion.path d="M112 52 q4 6 0 9 q-4 -3 0 -9z" fill="#7dd3fc" animate={{ y: [0, 10], opacity: [1, 0] }} transition={{ duration: 1.2, repeat: Infinity }} />
-              )}
-            </motion.g>
-
-            {/* arms + gloves */}
-            {([[SH_L, pose.l], [SH_R, pose.r]] as [P, [P, P]][]).map(([sh, p], k) => (
-              <g key={k}>
-                <motion.path initial={false} animate={{ d: arm(sh, p) }} transition={spring} stroke="rgba(0,0,0,0.35)" strokeWidth="16" strokeLinecap="round" fill="none" />
-                <motion.path initial={false} animate={{ d: arm(sh, p) }} transition={spring} stroke={livery.primary} strokeWidth="12.5" strokeLinecap="round" fill="none" />
-                <motion.g initial={false} animate={{ x: p[1][0], y: p[1][1] }} transition={spring}>
-                  <circle r="9" fill={glove} stroke="rgba(0,0,0,0.4)" strokeWidth="1.5" />
-                  <path d="M-5 -3 H5 M-5 1 H5" stroke="rgba(0,0,0,0.25)" strokeWidth="1.3" />
-                  {mood === 'pleased' && k === 1 && <rect x="-3" y="-20" width="6.5" height="13" rx="3.2" fill={glove} stroke="rgba(0,0,0,0.4)" strokeWidth="1.3" />}
-                </motion.g>
-              </g>
-            ))}
-
-            {/* the trophy for a Grand Slam */}
-            <AnimatePresence>
-              {mood === 'legendary' && (
-                <motion.g key="cup" initial={{ scale: 0, y: 14 }} animate={{ scale: 1, y: -8 }} exit={{ scale: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 14, delay: reduced ? 0 : 0.25 }} style={{ transformOrigin: '80px 20px' }}>
-                  <path d="M68 -4 H92 V8 A12 12 0 0 1 68 8 Z" fill="#ffd60a" stroke="#b45309" strokeWidth="1.2" />
-                  <path d="M68 0 H62 A6 6 0 0 0 68 11 M92 0 H98 A6 6 0 0 1 92 11" stroke="#ffd60a" strokeWidth="3" fill="none" />
-                  <rect x="77" y="19" width="6" height="6" fill="#ffd60a" />
-                  <rect x="70" y="24" width="20" height="5" rx="1.5" fill="#ffd60a" stroke="#b45309" strokeWidth="1" />
-                  <path d="M73 -1 V7" stroke="rgba(255,255,255,0.7)" strokeWidth="2" strokeLinecap="round" />
-                </motion.g>
-              )}
-            </AnimatePresence>
-          </motion.g>
-
-          {mood === 'ecstatic' && !reduced && [0, 1, 2].map((k) => (
-            <motion.path key={k} d="M0 -5 L1.5 -1.5 5 0 1.5 1.5 0 5 -1.5 1.5 -5 0 -1.5 -1.5Z" fill="#ffd60a" initial={{ opacity: 0, scale: 0, x: [22, 138, 80][k], y: [30, 30, 14][k] }} animate={{ opacity: [0, 1, 0], scale: [0, 1.4, 0] }} transition={{ duration: 1, delay: 0.3 + k * 0.25, repeat: 1 }} />
-          ))}
-          {mood === 'dazed' && !reduced && (
-            <motion.g animate={{ rotate: 360 }} transition={{ duration: 2.2, repeat: Infinity, ease: 'linear' }} style={{ transformOrigin: '80px 24px' }}>
-              {[0, 1, 2].map((k) => {
-                const a = (k * Math.PI * 2) / 3;
-                const x = 80 + Math.cos(a) * 30, y = 24 + Math.sin(a) * 8;
-                return <path key={k} d={`M${x} ${y - 5} l1.5 3.5 3.5 .4 -2.6 2.4 .7 3.6 -3.1 -1.8 -3.1 1.8 .7 -3.6 -2.6 -2.4 3.5 -.4z`} fill="#ffd60a" />;
-              })}
-            </motion.g>
-          )}
-          {mood === 'frustrated' && !reduced && [0, 1].map((k) => (
-            <motion.circle key={k} cx={56 + k * 48} cy="26" r="6" fill="rgba(220,220,235,0.75)" initial={{ opacity: 0, y: 0 }} animate={{ opacity: [0, 0.8, 0], y: -18, scale: [0.6, 1.5] }} transition={{ duration: 1.1, delay: k * 0.25, repeat: 2 }} />
-          ))}
+      <div className={size ? 'relative' : 'relative w-full'} style={size ? { width: size } : undefined}>
+        <svg viewBox={`0 0 ${GW} ${GH}`} width={size ?? '100%'} aria-hidden="true" shapeRendering="crispEdges" className="block overflow-visible" style={{ imageRendering: 'pixelated' }}>
+          {runs.map((r, i) => <rect key={i} x={r.x} y={r.y} width={r.w} height={1} fill={r.color} fillOpacity={r.o} />)}
         </svg>
       </div>
       <figcaption className="cond -mt-1 flex items-center gap-1.5 rounded-md bg-[#0d0b26]/85 px-2 py-0.5 text-sm font-bold uppercase tracking-wide text-white">

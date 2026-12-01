@@ -6,7 +6,7 @@ import { dayIndexAt } from '@/lib/daily/schedule';
 import { computeStats, fmtKm, fmtNum, playerId, resetArchive, type DayProgress, type Stats } from '@/lib/client/progress';
 import { copyText, drawShareCard, nativeShare, shareText } from '@/lib/client/share';
 import { postFinish, type FinishResult } from '@/lib/client/api';
-import { carNumber, useGarage } from '@/lib/client/garage';
+import { carNumber, kitTeam, useGarage } from '@/lib/client/garage';
 import { liveryFor } from '@/lib/teams';
 import { useTrack } from '@/lib/client/track';
 import Countdown from './Countdown';
@@ -215,7 +215,7 @@ export default function ResultsScreen({ progress, onMenu, onArchive, reduced }: 
           </div>
           {garage && (
             <div className="w-[96px] flex-none sm:w-[128px]">
-              <DriverCam mood={moodFor(progress)} livery={livery} number={carNumber(garage)} name={garage.driverLast} reduced={reduced} era={era} />
+              <DriverCam mood={moodFor(progress)} livery={liveryFor(kitTeam(garage))} number={carNumber(garage)} name={garage.driverLast} nat={garage.nat} reduced={reduced} era={era} />
             </div>
           )}
         </div>

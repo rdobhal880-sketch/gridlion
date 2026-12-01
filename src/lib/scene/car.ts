@@ -23,7 +23,7 @@ export function shade(hex: string, amt: number): string {
 }
 
 /** Car body (everything except the wheels). */
-export function drawCarBody(g: CanvasRenderingContext2D, scale: number, livery: Livery, number: string, opts: { drs?: boolean; noDriver?: boolean } = {}) {
+export function drawCarBody(g: CanvasRenderingContext2D, scale: number, livery: Livery, number: string, opts: { drs?: boolean; noDriver?: boolean; helmet?: Livery } = {}) {
   const u = scale;
   const P = (pts: number[][]) => {
     g.beginPath();
@@ -123,8 +123,9 @@ export function drawCarBody(g: CanvasRenderingContext2D, scale: number, livery: 
   g.fill();
   if (!opts.noDriver) {
     const helm = g.createRadialGradient(512 * u, 92 * u, 4 * u, 520 * u, 100 * u, 30 * u);
-    helm.addColorStop(0, shade(livery.accent, 0.4));
-    helm.addColorStop(1, shade(livery.accent, -0.2));
+    const hc = (opts.helmet ?? livery).accent;
+    helm.addColorStop(0, shade(hc, 0.4));
+    helm.addColorStop(1, shade(hc, -0.2));
     g.fillStyle = helm;
     g.beginPath();
     g.arc(522 * u, 102 * u, 25 * u, 0, Math.PI * 2);
@@ -181,8 +182,21 @@ export function drawCarBody(g: CanvasRenderingContext2D, scale: number, livery: 
 }
 
 /** One wheel at (cx, cy) in canvas pixels. `angle` spins it; `blur` 0..1 smears the spokes at speed. */
-export function drawWheel(g: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number, blur: number, opts: { flat?: boolean; glow?: number; compound?: string | null; style?: 'modern' | 'cast' | 'wire' } = {}) {
-  if (opts.style === 'wire' || opts.style === 'cast') return drawRetroWheel(g, cx, cy, r, angle, blur, opts.style, !!opts.flat);
+/**
+ * How far a wheel's markings should be blurred out at road speed `v` (m/s, for a standard-size
+ * wheel). Spokes are faded out before the frame rate makes them strobe (the "wagon wheel"
+ * effect, which looks like the wheel glitching backwards).
+ */
+export function spokeBlur(spokes: number, v: number | undefined, fallback: number) {
+  if (v === undefined) return fallback;
+  const strobe = ((Math.PI * 2) / spokes) * 0.45 * 60 * 0.36; // speed where markings alias at 60 fps
+  return Math.max(0, Math.min(1, (v - 0.5 * strobe) / (0.5 * strobe)));
+}
+
+export function drawWheel(g: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number, blur: number, opts: { flat?: boolean; glow?: number; compound?: string | null; style?: 'modern' | 'cast' | 'wire'; v?: number } = {}) {
+  if (opts.style === 'wire' || opts.style === 'cast') return drawRetroWheel(g, cx, cy, r, angle, spokeBlur(opts.style === 'wire' ? 24 : 6, opts.v, blur), opts.style, !!opts.flat);
+  const spokes = spokeBlur(5, opts.v, blur);
+  const marks = spokeBlur(2, opts.v, blur > 0.6 ? 0.7 : 0);
   g.save();
   g.translate(cx, cy);
   if (opts.flat) g.scale(1.06, 0.82);
@@ -200,7 +214,7 @@ export function drawWheel(g: CanvasRenderingContext2D, cx: number, cy: number, r
   g.stroke();
   // sidewall lettering marks (show rotation)
   g.rotate(angle);
-  g.globalAlpha = blur > 0.6 ? 0.25 : 0.85;
+  g.globalAlpha = 0.85 * (1 - marks) + 0.1 * marks;
   g.strokeStyle = '#d9d9d9';
   g.lineWidth = r * 0.05;
   for (let k = 0; k < 2; k++) {
@@ -217,8 +231,8 @@ export function drawWheel(g: CanvasRenderingContext2D, cx: number, cy: number, r
   g.beginPath();
   g.arc(0, 0, r * 0.64, 0, Math.PI * 2);
   g.fill();
-  if (blur < 0.75) {
-    g.strokeStyle = `rgba(200,205,212,${0.55 * (1 - blur)})`;
+  if (spokes < 1) {
+    g.strokeStyle = `rgba(200,205,212,${0.55 * (1 - spokes)})`;
     g.lineWidth = r * 0.07;
     for (let k = 0; k < 5; k++) {
       g.rotate((Math.PI * 2) / 5);
@@ -227,8 +241,9 @@ export function drawWheel(g: CanvasRenderingContext2D, cx: number, cy: number, r
       g.lineTo(r * 0.58, 0);
       g.stroke();
     }
-  } else {
-    g.fillStyle = 'rgba(200,205,212,0.18)';
+  }
+  if (spokes > 0) {
+    g.fillStyle = `rgba(200,205,212,${0.18 * spokes})`;
     g.beginPath();
     g.arc(0, 0, r * 0.58, 0, Math.PI * 2);
     g.fill();
@@ -275,7 +290,7 @@ function drawRetroWheel(g: CanvasRenderingContext2D, cx: number, cy: number, r: 
   g.arc(0, 0, r * (hub - 0.08), 0, Math.PI * 2);
   g.fill();
   g.rotate(angle);
-  if (blur < 0.8) {
+  if (blur < 1) {
     g.strokeStyle = style === 'wire' ? `rgba(225,225,225,${0.8 * (1 - blur)})` : `rgba(160,166,175,${0.9 * (1 - blur)})`;
     g.lineWidth = style === 'wire' ? Math.max(0.6, r * 0.018) : r * 0.09;
     const n = style === 'wire' ? 24 : 6;
@@ -286,8 +301,10 @@ function drawRetroWheel(g: CanvasRenderingContext2D, cx: number, cy: number, r: 
       g.lineTo(r * (hub - 0.1), 0);
       g.stroke();
     }
-  } else {
-    g.fillStyle = 'rgba(200,200,200,0.22)';
+  }
+  if (blur > 0) {
+    // spinning: the spokes become a soft disc
+    g.fillStyle = style === 'wire' ? `rgba(215,215,215,${0.45 * blur})` : `rgba(200,200,200,${0.25 * blur})`;
     g.beginPath();
     g.arc(0, 0, r * (hub - 0.1), 0, Math.PI * 2);
     g.fill();

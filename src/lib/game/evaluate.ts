@@ -133,7 +133,7 @@ export function evaluateEntity(id: string, input: string, ctx: PromptContext, us
     return { status: 'incorrect', input, entityId: id, name: e.name, reason };
   }
   if (RED_FLAG_RULE && usedToday.has(`${ctx.prompt.kind}:${id}`)) {
-    return { status: 'redflag', input, entityId: id, name: e.name, reason: `${e.name} already scored for you today: every answer can only be used once per Grand Prix. Try someone else!` };
+    return { status: 'redflag', input, entityId: id, name: e.name, reason: `${e.name} already scored for you today. Try someone else!` };
   }
   const pct = ctx.score.pct.get(id) ?? 0;
   const isGem = ctx.gemId === id;

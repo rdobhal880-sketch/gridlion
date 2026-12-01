@@ -21,7 +21,7 @@ export interface CarDesign {
   /** Helmet centre, where the driver sits (the red-flag ejection starts here). */
   head: { x: number; y: number };
   wheel: 'modern' | 'cast' | 'wire';
-  draw(g: CanvasRenderingContext2D, u: number, livery: Livery, number: string, opts: { drs?: boolean; noDriver?: boolean }): void;
+  draw(g: CanvasRenderingContext2D, u: number, livery: Livery, number: string, opts: { drs?: boolean; noDriver?: boolean; helmet?: Livery }): void;
 }
 
 type Pt = [number, number];
@@ -142,7 +142,7 @@ const FIFTIES: CarDesign = {
     g.beginPath(); g.ellipse(455 * u, 118 * u, 62 * u, 10 * u, 0, 0, Math.PI * 2); g.fill();
     if (!opts.noDriver) {
       poly(g, u, [[420, 118], [430, 96], [478, 94], [492, 118]], lv.primary === '#f4f4f6' ? '#cfcfcf' : shade(lv.primary, -0.2));
-      drawHelmet(g, u, 452, 84, 22, '50s', lv);
+      drawHelmet(g, u, 452, 84, 22, '50s', opts.helmet ?? lv);
     }
     g.fillStyle = 'rgba(200,230,240,0.55)';
     poly(g, u, [[505, 116], [512, 92], [526, 92], [522, 116]], 'rgba(200,230,240,0.55)');
@@ -170,10 +170,10 @@ const SIXTIES: CarDesign = {
     g.beginPath(); g.ellipse(500 * u, 150 * u, 60 * u, 8 * u, 0, 0, Math.PI * 2); g.fill();
     if (!opts.noDriver) {
       poly(g, u, [[455, 150], [462, 130], [520, 128], [532, 150]], shade(lv.primary, -0.25));
-      drawHelmet(g, u, 486, 116, 22, '60s', lv);
+      drawHelmet(g, u, 486, 116, 22, '60s', opts.helmet ?? lv);
     }
     poly(g, u, [[540, 150], [548, 120], [566, 122], [566, 150]], 'rgba(200,230,240,0.5)');
-    roundel(g, u, 780, 178, 22, number);
+    roundel(g, u, 660, 182, 22, number);
     blob(g, u, [[160, 166], [420, 154], [700, 156], [900, 172], [700, 164], [420, 160]], 'rgba(255,255,255,0.3)');
   },
 };
@@ -210,7 +210,7 @@ const SEVENTIES: CarDesign = {
     // cockpit + driver + screen
     g.fillStyle = '#0b0b0d';
     poly(g, u, [[520, 150], [640, 150], [632, 158], [524, 158]], '#0b0b0d');
-    if (!opts.noDriver) drawHelmet(g, u, 548, 120, 24, '70s', lv);
+    if (!opts.noDriver) drawHelmet(g, u, 548, 120, 24, '70s', opts.helmet ?? lv);
     poly(g, u, [[640, 150], [652, 124], [668, 126], [668, 152]], 'rgba(200,230,240,0.5)');
   },
 };
@@ -219,10 +219,12 @@ const SEVENTIES: CarDesign = {
 const EIGHTIES: CarDesign = {
   era: '80s', rear: { x: 220, y: 186, r: 74 }, front: { x: 805, y: 200, r: 60 }, head: { x: 520, y: 124 }, wheel: 'cast',
   draw(g, u, lv, number, opts) {
-    // big two-element rear wing with tall endplates
-    poly(g, u, [[6, 54], [30, 54], [32, 176], [8, 176]], lv.primary);
-    poly(g, u, [[16, 74], [176, 66], [176, 96], [18, 106]], lv.secondary);
-    poly(g, u, [[24, 120], [166, 114], [166, 130], [26, 136]], lv.secondary);
+    // gearbox + diffuser that the rear wing is bolted to
+    poly(g, u, [[52, 214], [60, 182], [170, 172], [180, 214]], '#1d1d22');
+    // big two-element rear wing over the back of the car, endplate down to the diffuser
+    poly(g, u, [[54, 50], [86, 50], [100, 208], [62, 208]], lv.primary);
+    poly(g, u, [[60, 60], [214, 52], [214, 82], [62, 92]], lv.secondary);
+    poly(g, u, [[66, 100], [206, 94], [206, 106], [68, 112]], lv.secondary);
     // low engine cover + long flat sidepods + flat nose
     poly(g, u, [[120, 200], [140, 176], [300, 168], [440, 150], [600, 148], [640, 164], [990, 202], [992, 214], [140, 214]], bodyGrad(g, u, lv.primary, 146, 214));
     poly(g, u, [[260, 214], [270, 178], [700, 176], [760, 214]], shade(lv.primary, -0.15));
@@ -238,9 +240,9 @@ const EIGHTIES: CarDesign = {
     g.fillStyle = lv.accent;
     g.font = `italic 900 ${36 * u}px "Barlow Condensed", sans-serif`;
     g.textAlign = 'center';
-    g.fillText(number, 740 * u, 190 * u);
+    g.fillText(number, 390 * u, 182 * u);
     poly(g, u, [[460, 150], [600, 150], [594, 158], [462, 158]], '#0b0b0d');
-    if (!opts.noDriver) drawHelmet(g, u, 520, 126, 24, '80s', lv);
+    if (!opts.noDriver) drawHelmet(g, u, 520, 126, 24, '80s', opts.helmet ?? lv);
     poly(g, u, [[600, 150], [612, 128], [628, 130], [628, 152]], 'rgba(200,230,240,0.5)');
   },
 };
@@ -249,10 +251,12 @@ const EIGHTIES: CarDesign = {
 const NINETIES: CarDesign = {
   era: '90s', rear: { ...WHEEL_REAR, r: WHEEL_R }, front: { ...WHEEL_FRONT, r: WHEEL_R }, head: { x: 522, y: 108 }, wheel: 'modern',
   draw(g, u, lv, number, opts) {
-    // tall rear wing
-    poly(g, u, [[14, 28], [38, 28], [40, 176], [16, 176]], lv.primary);
-    poly(g, u, [[20, 38], [156, 34], [156, 56], [22, 60]], lv.secondary);
-    poly(g, u, [[20, 72], [150, 68], [150, 82], [22, 86]], lv.secondary);
+    // gearbox + diffuser under the wing
+    poly(g, u, [[48, 214], [58, 184], [160, 176], [172, 214]], '#1b1b1f');
+    // tall rear wing over the back of the car, endplate down to the diffuser
+    poly(g, u, [[44, 26], [74, 26], [92, 208], [56, 208]], lv.primary);
+    poly(g, u, [[50, 36], [200, 30], [200, 54], [52, 58]], lv.secondary);
+    poly(g, u, [[52, 70], [192, 66], [192, 80], [54, 84]], lv.secondary);
     // engine cover + tub + sidepods
     poly(g, u, [[110, 204], [120, 182], [240, 168], [400, 140], [470, 128], [600, 138], [650, 168], [650, 208], [130, 210]], bodyGrad(g, u, lv.primary, 126, 210));
     poly(g, u, [[300, 208], [310, 168], [600, 160], [640, 208]], shade(lv.primary, -0.15));
@@ -273,9 +277,9 @@ const NINETIES: CarDesign = {
     g.fillStyle = lv.accent;
     g.font = `italic 900 ${32 * u}px "Barlow Condensed", sans-serif`;
     g.textAlign = 'center';
-    g.fillText(number, 820 * u, 172 * u);
+    g.fillText(number, 676 * u, 168 * u);
     poly(g, u, [[480, 130], [610, 138], [604, 146], [482, 140]], '#0b0b0d');
-    if (!opts.noDriver) drawHelmet(g, u, 522, 112, 24, '90s', lv);
+    if (!opts.noDriver) drawHelmet(g, u, 522, 112, 24, '90s', opts.helmet ?? lv);
   },
 };
 

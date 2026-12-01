@@ -15,6 +15,9 @@ export interface Garage {
   driverLast: string;
   number: number | null;
   code: string | null;
+  /** The team the driver races for (their kit colours), and their nationality (flag patch). */
+  driverTeamId?: string;
+  nat?: string;
   /** Season of the grid it was picked from. */
   season: number;
 }
@@ -43,4 +46,7 @@ export const useGarage = create<GarageStore>((set, get) => ({
 }));
 
 /** Number painted on the car: the driver's race number, else their initials. */
+/** The driver's kit colours: their own team, falling back to the chosen car's team. */
+export const kitTeam = (g: Garage | null) => g?.driverTeamId ?? g?.teamId ?? null;
+
 export const carNumber = (g: Garage | null) => (g?.number != null ? String(g.number) : g?.code?.slice(0, 3) ?? '1');

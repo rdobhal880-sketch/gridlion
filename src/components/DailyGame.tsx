@@ -8,7 +8,7 @@ import { ApiError, fetchPuzzle, postAnswer, recognise, type PublicOutcome, type 
 import { emptyProgress, loadProgress, saveProgress, secondsLeft, usedKeys, type AnswerRecord, type DayProgress } from '@/lib/client/progress';
 import { sfx, unlockAudio, vibrate } from '@/lib/client/audio';
 import { useReducedMotion, useSettings } from '@/lib/client/settings';
-import { carNumber, useGarage } from '@/lib/client/garage';
+import { carNumber, kitTeam, useGarage } from '@/lib/client/garage';
 import { scene } from '@/lib/client/scene';
 import { liveryFor } from '@/lib/teams';
 import { useTrack } from '@/lib/client/track';
@@ -164,7 +164,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
       case 'incorrect': return incorrect("That's incorrect", `${o.name} doesn't fit. Keep trying.`);
       case 'redflag':
         sfx.error();
-        setWrong({ id: Date.now(), text: 'Already used today', sub: `${o.name} has scored for you on another question. Every answer counts once per Grand Prix.`, tone: 'flag' });
+        setWrong({ id: Date.now(), text: 'Already used today', sub: `${o.name} has already scored for you on another question.`, tone: 'flag' });
         setInput('');
         return;
       case 'ambiguous':
@@ -395,7 +395,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
           <motion.div key="cam" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
             className="pointer-events-none fixed bottom-3 left-2 z-20 sm:bottom-5 sm:left-5">
             <div className="w-[78px] sm:w-[124px]">
-              <DriverCam mood={mood} livery={livery} number={camNumber} name={driverLast} reduced={reduced} era={era} />
+              <DriverCam mood={mood} livery={liveryFor(kitTeam(garage))} number={camNumber} name={driverLast} nat={garage?.nat} reduced={reduced} era={era} />
             </div>
           </motion.div>
         )}

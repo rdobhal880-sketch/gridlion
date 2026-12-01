@@ -42,7 +42,7 @@ export default function GarageSetup({ onDone, onCancel, reduced, editing = false
     if (!grid || !team || !driver) return;
     const g: Garage = {
       teamId: team.id, teamName: team.name, driverId: driver.id, driverName: driver.name, driverFirst: driver.first, driverLast: driver.last,
-      number: driver.number, code: driver.code, season: grid.season,
+      number: driver.number, code: driver.code, driverTeamId: driver.teamId, nat: driver.nat, season: grid.season,
     };
     save(g);
     onDone();
@@ -121,8 +121,8 @@ export default function GarageSetup({ onDone, onCancel, reduced, editing = false
               <aside className="glass sticky top-6 hidden h-fit flex-col items-center gap-3 p-4 md:flex" aria-live="polite">
                 {driver && team ? (
                   <>
-                    <DriverCam mood="pleased" livery={liveryFor(team.id)} number={String(driver.number ?? '')} name={driver.last} reduced={reduced} size={150} />
-                    <p className="text-center text-sm text-mute">{driver.name} in the {team.name}</p>
+                    <DriverCam mood="pleased" livery={liveryFor(driver.teamId)} number={String(driver.number ?? '')} name={driver.last} nat={driver.nat} reduced={reduced} size={150} />
+                    <p className="text-center text-sm text-mute">{driver.name}, driving your {team.name}</p>
                   </>
                 ) : <p className="py-10 text-center text-mute">Pick a driver</p>}
               </aside>
