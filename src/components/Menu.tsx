@@ -10,8 +10,9 @@ import { scene } from '@/lib/client/scene';
 import { liveryFor } from '@/lib/teams';
 import { useReducedMotion } from '@/lib/client/settings';
 import Countdown from './Countdown';
+import { loadPass } from '@/lib/client/pass';
 
-const SOON = ['Unlimited mode', 'Head-to-head qualifying', 'Friends leagues', 'Themed packs'];
+const SOON = ['Public rooms', 'Friends leagues', 'Themed packs'];
 
 const MODE_CARDS: { mode: Mode; hash: string; title: string; desc: string; color: string }[] = [
   { mode: 'normal', hash: 'daily', title: 'Normal', desc: 'For every F1 fan. Famous teams, modern eras, plenty of ways in.', color: '#f5f3ff' },
@@ -57,6 +58,28 @@ function ModeCard({ card, go, index, reduced }: { card: (typeof MODE_CARDS)[numb
   );
 }
 
+function ExtraCard({ title, kicker, desc, color, onClick, index, reduced, badge }: { title: string; kicker: string; desc: string; color: string; onClick: () => void; index: number; reduced: boolean; badge?: string }) {
+  return (
+    <motion.button onClick={onClick} initial={reduced ? { opacity: 0 } : { opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + index * 0.1, type: 'spring', stiffness: 220, damping: 24 }}
+      className="glass group relative flex w-full flex-col gap-1.5 overflow-hidden p-4 text-left transition-colors hover:bg-white/[0.04] sm:p-5">
+      <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1" style={{ background: color }} />
+      <span className="flex items-center justify-between gap-2">
+        <span className="cond text-sm font-bold" style={{ color }}>{kicker}</span>
+        {badge && <span className="cond rounded-full bg-white/10 px-2 text-xs font-bold">{badge}</span>}
+      </span>
+      <span className="text-3xl font-black italic leading-none">{title}</span>
+      <span className="text-sm text-mute">{desc}</span>
+    </motion.button>
+  );
+}
+
+function UnlimitedCard({ reduced, go }: { reduced: boolean; go: (h: string) => void }) {
+  const [active, setActive] = useState(false);
+  useEffect(() => { setActive(!!loadPass()); }, []);
+  return <ExtraCard index={3} reduced={reduced} onClick={() => go('unlimited')} title="Unlimited" kicker="Endless questions" color="#a855f7"
+    desc="Normal or Niche, as many questions as you like." badge={active ? 'Unlocked' : 'Paid'} />;
+}
+
 export default function Menu({ go, onHowTo, onGarage }: { go: (hash: string) => void; onHowTo: () => void; onGarage: () => void }) {
   const reduced = useReducedMotion();
   const garage = useGarage((s) => s.garage);
@@ -89,9 +112,16 @@ export default function Menu({ go, onHowTo, onGarage }: { go: (hash: string) => 
           </nav>
         </section>
 
-        <section className="grid gap-3" aria-label="Today's Grands Prix">
-          {MODE_CARDS.map((c, i) => <ModeCard key={c.mode} card={c} go={go} index={i} reduced={reduced} />)}
-        </section>
+        <div className="grid gap-3">
+          <section className="grid gap-3" aria-label="Today's Grands Prix">
+            {MODE_CARDS.map((c, i) => <ModeCard key={c.mode} card={c} go={go} index={i} reduced={reduced} />)}
+          </section>
+          <section className="grid gap-3 sm:grid-cols-2" aria-label="More ways to play">
+            <ExtraCard index={2} reduced={reduced} onClick={() => go('room')} title="Head to head" kicker="Up to 8 friends" color="#facc15"
+              desc="Qualifying against your mates: same questions, same clock." />
+            <UnlimitedCard reduced={reduced} go={go} />
+          </section>
+        </div>
       </div>
 
       <footer className="mt-6 max-w-2xl text-sm text-mute">

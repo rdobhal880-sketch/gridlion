@@ -12,5 +12,5 @@ export default defineConfig({
     { name: 'desktop', use: { ...devices['Desktop Chrome'] } },
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
-  webServer: { command: 'npx next start -p 4173', port: 4173, reuseExistingServer: true },
+  webServer: { command: 'npx next start -p 4173', port: 4173, reuseExistingServer: true, env: { GRIDLION_EXTRA_CODES: 'E2E-PASS-77' } },
 });

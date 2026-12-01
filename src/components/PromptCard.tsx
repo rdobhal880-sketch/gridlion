@@ -3,8 +3,10 @@ import { motion } from 'motion/react';
 import type { ReactNode } from 'react';
 
 /** The question, as a broadcast graphic over the circuit. */
-export default function PromptCard({ index, total, difficulty, children, reduced, compact = false }: {
+export default function PromptCard({ index, total, difficulty, children, reduced, compact = false, endless = false }: {
   index: number; total: number; difficulty: string; children: ReactNode; reduced: boolean; compact?: boolean;
+  /** Unlimited: no "of N". */
+  endless?: boolean;
 }) {
   return (
     <motion.div
@@ -17,7 +19,7 @@ export default function PromptCard({ index, total, difficulty, children, reduced
       <span aria-hidden="true" className="kerb absolute inset-y-0 left-0 w-1.5" />
       <div className={compact ? 'px-5 py-3 sm:px-7' : 'px-5 py-5 sm:px-8 sm:py-7'}>
         <p className="cond flex items-center gap-2 text-sm font-semibold text-mute">
-          <span>Question {index + 1} of {total}</span>
+          <span>Question {index + 1}{endless ? '' : ` of ${total}`}</span>
           <span aria-hidden="true" className="h-1 w-1 rounded-full bg-mute" />
           <span>{difficulty}</span>
         </p>

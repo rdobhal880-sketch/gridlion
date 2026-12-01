@@ -1,6 +1,6 @@
 'use client';
 import { motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { STALLED, lineFor, stageOf } from '@/lib/game/tiers.config';
 import type { AnswerRecord } from '@/lib/client/progress';
 import { fmtKm } from '@/lib/client/progress';
@@ -48,9 +48,11 @@ export function RadioLine({ text, to, teamColor, reduced }: { text: string; to: 
  * a Common → Rare bar, your answer, points and distance, and a line that changes every time.
  * No percentages, no other answers.
  */
-export default function StageCard({ a, seed, totalMeters, radio, driverName, teamColor, onNext, last, reduced }: {
+export default function StageCard({ a, seed, totalMeters, radio, driverName, teamColor, onNext, last, reduced, extra, nextLabel }: {
   a: AnswerRecord; seed: string; totalMeters: number; radio: string; driverName: string; teamColor: string;
   onNext: () => void; last: boolean; reduced: boolean;
+  /** Shown under the verdict (Unlimited: the question's Grand Slam answer). */
+  extra?: ReactNode; nextLabel?: string;
 }) {
   const st = a.status === 'ok' ? stageOf(a.tier) : null;
   const color = st?.color ?? STALLED.color;
@@ -95,10 +97,11 @@ export default function StageCard({ a, seed, totalMeters, radio, driverName, tea
       </p>
       <p className="mx-auto mt-1 max-w-md text-balance text-mute">{line}</p>
 
+      {extra}
       <div className="mx-auto mt-4 max-w-md"><RadioLine text={radio} to={driverName} teamColor={teamColor} reduced={reduced} /></div>
 
       <button className="btn btn-primary mt-5 w-full text-xl sm:w-auto sm:min-w-[16rem]" onClick={onNext} autoFocus>
-        {last ? 'Take the chequered flag' : 'Next question'}
+        {nextLabel ?? (last ? 'Take the chequered flag' : 'Next question')}
       </button>
       <p className="mt-2 hidden text-xs text-mute sm:block">or press Enter</p>
     </motion.section>

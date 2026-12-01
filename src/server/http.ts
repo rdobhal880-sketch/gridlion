@@ -41,3 +41,28 @@ export function handle(fn: () => unknown): Response {
 }
 
 export const tooMany = () => json({ error: 'Too many requests: slow down a little.' }, 429);
+
+/** Parse a small JSON object body (or null if it isn't one). */
+export async function readBody(req: Request, max = 4000): Promise<Record<string, unknown> | null> {
+  try {
+    const text = await req.text();
+    if (text.length > max) return null;
+    const body = JSON.parse(text);
+    return body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+  } catch { return null; }
+}
+
+export async function handleAsync(fn: () => Promise<unknown> | unknown): Promise<Response> {
+  try {
+    return json(await fn());
+  } catch (e) {
+    if (e instanceof GameError) return json({ error: e.message }, e.status);
+    console.error(e);
+    return json({ error: 'Something went wrong' }, 500);
+  }
+}
+
+/** Rate limit keyed by player rather than IP (a whole party can share one Wi-Fi address). */
+export function rateLimitedKey(key: string, perMinute: number): boolean {
+  return rateLimited(new Request('http://x', { headers: { 'x-real-ip': key } }), 'k', perMinute);
+}

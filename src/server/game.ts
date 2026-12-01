@@ -64,6 +64,8 @@ export class GameError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
 }
 
+export const isPlayerId = (pid: unknown): pid is string => typeof pid === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(pid);
+
 const today = () => dayIndexAt(Date.now());
 
 /** Validates mode + date and returns the day index. Future days are never served. */
@@ -107,7 +109,7 @@ export function contextFor(mode: Mode, dayIndex: number, index: number): PromptC
   return ctx;
 }
 
-function toPublic(o: Outcome, kind: EntityKind, sign: (tier: TierId, key: string) => string): PublicOutcome {
+export function toPublicOutcome(o: Outcome, kind: EntityKind, sign: (tier: TierId, key: string) => string): PublicOutcome {
   switch (o.status) {
     case 'empty': return { status: 'empty' };
     case 'unknown': return { status: 'unknown' };
@@ -132,7 +134,7 @@ export function checkAnswer(body: AnswerRequest): PublicOutcome {
   const used = new Set(Array.isArray(body.used) ? body.used.filter((u): u is string => typeof u === 'string' && u.length <= 80).slice(0, 20) : []);
   const ctx = contextFor(mode, dayIndex, index);
   const date = dateKeyFor(dayIndex);
-  return toPublic(evaluateTyped(input, ctx, used), ctx.prompt.kind, (tier, key) => signVerdict(mode, date, index, tier, key));
+  return toPublicOutcome(evaluateTyped(input, ctx, used), ctx.prompt.kind, (tier, key) => signVerdict(mode, date, index, tier, key));
 }
 
 // ------------------------------------------------------------------ signed verdicts
@@ -143,6 +145,8 @@ export function checkAnswer(body: AnswerRequest): PublicOutcome {
 function secret(): string {
   return process.env.GRIDLION_SECRET || process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || 'gridlion-dev-secret';
 }
+/** Secret for Unlimited passes (falls back to the same secret as verdicts). */
+export const passSecret = () => `pass:${secret()}`;
 export const hasRealSecret = () => !!(process.env.GRIDLION_SECRET || process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN);
 export function signVerdict(mode: Mode, date: string, index: number, tier: TierId, key: string): string {
   return createHmac('sha256', secret()).update(`${mode}|${date}|${index}|${tier}|${key}`).digest('base64url').slice(0, 22);

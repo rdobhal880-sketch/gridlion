@@ -14,8 +14,9 @@
     "fetch-pageviews": "tsx scripts/fetch-pageviews.ts",
     "build-data": "tsx scripts/build-data.ts",
     "build-daily": "tsx scripts/build-daily-pool.ts",
+    "build-unlimited": "tsx scripts/build-unlimited.ts",
     "validate-data": "tsx scripts/validate-data.ts",
-    "update-data": "npm run fetch-f1db && npm run build-data && npm run build-daily && npm run build-tracks && npm run validate-data",
+    "update-data": "npm run fetch-f1db && npm run build-data && npm run build-daily && npm run build-unlimited && npm run build-tracks && npm run validate-data",
     "audit-answers": "tsx scripts/audit-answers.ts --aliases --strict",
     "build-tracks": "tsx scripts/build-tracks.ts"
   },

@@ -53,3 +53,25 @@ export function fetchGrid(): Promise<GridInfo> {
   }
   return gridPromise;
 }
+
+// ------------------------------------------------------------------ Unlimited
+import type { UnlimitedQuestion } from '@/server/unlimited';
+import type { PublicRoom, RoomSettings } from '@/server/rooms';
+export type { UnlimitedQuestion, PublicRoom, RoomSettings };
+export type UnlimitedOutcome = PublicOutcome & { gem?: { name: string; fact: string } };
+
+export const redeemCode = (code: string, pid: string) =>
+  call<{ token: string; expires: number }>('/api/pass/redeem', { method: 'POST', body: JSON.stringify({ code, pid }) }, 0);
+export const unlimitedNext = (b: { mode: Mode; pid: string; pass: string; seed: string; n: number }) =>
+  call<UnlimitedQuestion>('/api/unlimited/next', { method: 'POST', body: JSON.stringify(b) });
+export const unlimitedAnswer = (b: { qid: string; pid: string; pass: string; input: string }) =>
+  call<UnlimitedOutcome>('/api/unlimited/answer', { method: 'POST', body: JSON.stringify(b) });
+export const unlimitedReveal = (b: { qid: string; pid: string; pass: string }) =>
+  call<{ gem: { name: string; fact: string } }>('/api/unlimited/reveal', { method: 'POST', body: JSON.stringify(b) });
+
+// ------------------------------------------------------------------ head-to-head rooms
+export type RoomAnswer = PublicOutcome | { status: 'locked' } | { status: 'late' };
+export const roomPost = <T>(action: string, body: Record<string, unknown>) =>
+  call<T>('/api/room', { method: 'POST', body: JSON.stringify({ action, ...body }) }, 0);
+export const roomGet = (code: string, pid: string, token: string, signal?: AbortSignal) =>
+  call<PublicRoom>(`/api/room?code=${code}&pid=${encodeURIComponent(pid)}&token=${encodeURIComponent(token)}`, { signal }, 0);
