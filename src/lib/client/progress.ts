@@ -62,7 +62,19 @@ function fromLegacy(p: LegacyDay): DayProgress {
       tier: st?.id ?? 'none', points: st?.points ?? 0, meters: st?.meters ?? 0, misses: a.misses,
     };
   });
-  return finalize({ v: 3, mode: p.mode, date: p.date, gp: p.gp, archive: p.archive, answers, shownAt: {}, pausedMs: {}, misses: {}, finished: p.finished, points: 0, meters: 0 });
+  return repair({ v: 3, mode: p.mode, date: p.date, gp: p.gp, archive: p.archive, answers, shownAt: {}, pausedMs: {}, misses: {}, finished: p.finished, points: 0, meters: 0 });
+}
+
+export const QUESTIONS_PER_DAY = 7;
+
+/**
+ * A day with all seven answers is finished, even if the page was closed before the results were
+ * opened (older versions only marked it finished on that last tap, and then reopened on a
+ * question that doesn't exist). Extra answers from that bug are dropped.
+ */
+function repair(p: DayProgress): DayProgress {
+  const answers = p.answers.slice(0, QUESTIONS_PER_DAY);
+  return finalize({ ...p, answers, misses: p.misses ?? {}, finished: !!p.finished || answers.length >= QUESTIONS_PER_DAY });
 }
 
 function finalize(p: DayProgress): DayProgress {
@@ -77,16 +89,16 @@ export function emptyProgress(mode: Mode, date: string, gp: number, archive: boo
 
 export function loadProgress(mode: Mode, date: string, gp: number, archive: boolean): DayProgress {
   const p = readJSON<DayProgress | null>(key(mode, date, archive), null);
-  if (p && p.v === 3 && p.date === date && p.mode === mode && Array.isArray(p.answers)) return { ...p, misses: p.misses ?? {} };
+  if (p && p.v === 3 && p.date === date && p.mode === mode && Array.isArray(p.answers)) return repair(p);
   return emptyProgress(mode, date, gp, archive);
 }
 
 /** A finished result for the day, from this version or an older one (for menus and the archive). */
 export function loadResult(mode: Mode, date: string, archive: boolean): DayProgress | null {
   const p = readJSON<DayProgress | null>(key(mode, date, archive), null);
-  if (p && p.v === 3 && Array.isArray(p.answers)) return p;
+  if (p && p.v === 3 && Array.isArray(p.answers)) return repair(p);
   const old = readJSON<LegacyDay | null>(legacyKey(mode, date, archive), null);
-  if (old && Array.isArray(old.answers) && old.finished) return fromLegacy(old);
+  if (old && Array.isArray(old.answers) && (old.finished || old.answers.length >= QUESTIONS_PER_DAY)) return fromLegacy(old);
   return null;
 }
 
@@ -127,11 +139,11 @@ function finishedDays(mode: Mode): DayProgress[] {
   const byDate = new Map<string, DayProgress>();
   for (const k of keysWithPrefix(`gridlion:daily-${mode}:`)) {
     const old = readJSON<LegacyDay | null>(k, null);
-    if (old?.finished && Array.isArray(old.answers)) byDate.set(old.date, fromLegacy(old));
+    if (old && Array.isArray(old.answers)) { const r = fromLegacy(old); if (r.finished) byDate.set(r.date, r); }
   }
   for (const k of keysWithPrefix(`gridlion:v3:daily-${mode}:`)) {
     const p = readJSON<DayProgress | null>(k, null);
-    if (p?.finished && Array.isArray(p.answers)) byDate.set(p.date, p);
+    if (p && Array.isArray(p.answers)) { const r = repair(p); if (r.finished) byDate.set(r.date, r); }
   }
   return [...byDate.values()];
 }

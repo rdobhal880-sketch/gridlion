@@ -171,3 +171,26 @@ test('archive replays a past day; future days are refused', async ({ page }) => 
   const res = await page.evaluate(() => fetch('/api/puzzle?mode=normal&date=2099-01-01').then((r) => r.status));
   expect(res).toBe(403);
 });
+
+test('leaving after the seventh answer still finishes the race (no blank screen)', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('gridlion:settings', JSON.stringify({ seenHowTo: true }));
+    localStorage.setItem('gridlion:garage', JSON.stringify({ teamId: 'mclaren', teamName: 'McLaren', driverId: 'lando-norris', driverName: 'Lando Norris', driverFirst: 'Lando', driverLast: 'Norris', number: 4, code: 'NOR', season: 2026 }));
+  });
+  let n = 0;
+  await page.route('**/api/answer', (r) => r.fulfill({ json: { status: 'ok', name: 'X', input: 'x', corrected: false, tier: 'q2', points: 25, meters: 400, key: `driver:x${n++}`, sig: 'x' } }));
+  await page.goto('/#daily');
+  await page.getByRole('button', { name: 'Start engine' }).click();
+  for (let i = 0; i < 7; i++) {
+    await page.getByLabel('Your answer').fill('x', { timeout: 15_000 });
+    await page.getByLabel('Your answer').press('Enter');
+    const btn = page.getByRole('button', { name: i < 6 ? 'Next question' : 'Take the chequered flag' });
+    await btn.waitFor({ timeout: 10_000 });
+    if (i < 6) await btn.click();
+  }
+  // Leave before tapping "Take the chequered flag", then come back.
+  await page.reload();
+  await expect(page.locator('#final-score')).toBeVisible({ timeout: 15_000 });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: /Normal/ }).first()).toContainText('See results');
+});

@@ -68,6 +68,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
         let p = loadProgress(mode, pz.date, pz.gp, archive);
         // Saved answers must belong to these questions (guards against a pool rebuild).
         if (p.answers.some((a, i) => a.text && a.text !== pz.prompts[i]?.text)) p = emptyProgress(mode, pz.date, pz.gp, archive);
+        if (p.finished && p.answers.length >= pz.prompts.length) saveProgress(p); // keep a repaired save
         setPuzzle(pz);
         setProgress(p);
         setHudMeters(p.meters);
@@ -99,9 +100,17 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
   // Record when a question is first shown: the clock keeps running across reloads.
   useEffect(() => {
     const p = progressRef.current;
-    if (phase !== 'prompt' || !p || p.finished || p.shownAt[idx]) return;
+    if (phase !== 'prompt' || !p || p.finished || p.shownAt[idx] || !puzzle || idx >= puzzle.prompts.length) return;
     commit({ ...p, shownAt: { ...p.shownAt, [idx]: Date.now() } });
-  }, [phase, idx, commit]);
+  }, [phase, idx, commit, puzzle]);
+
+  // Never sit on a question that doesn't exist: all seven answered means the race is over.
+  useEffect(() => {
+    const p = progressRef.current;
+    if (phase !== 'prompt' || !p || !puzzle || idx < puzzle.prompts.length) return;
+    commit({ ...p, finished: true });
+    setPhase('done');
+  }, [phase, idx, puzzle, commit]);
 
   useEffect(() => { if (phase === 'prompt' && !busy) inputRef.current?.focus(); }, [phase, idx, busy]);
 
@@ -111,7 +120,9 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
     if (!p) return;
     const before = p.meters;
     const misses = p.misses?.[p.answers.length] ?? 0;
-    const next = { ...p, answers: [...p.answers, { ...rec, misses }] };
+    const answers = [...p.answers, { ...rec, misses }];
+    // The last answer finishes the race straight away, so leaving before the results still counts.
+    const next = { ...p, answers, finished: answers.length >= (puzzle?.prompts.length ?? 7) };
     commit(next);
     setInput(''); setWrong(null); setPreview(null);
     setRevealIdx(next.answers.length - 1);
@@ -131,7 +142,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
       setTimeout(() => sfx.radio(), 400);
       if (kind === 'winner' || kind === 'grandslam') { sfx.crowd(kind === 'grandslam' ? 1.4 : 1); vibrate([60, 40, 120], settings.haptics); }
     }, reduced ? 100 : CARD_DELAY[kind]);
-  }, [commit, reduced, settings.haptics]);
+  }, [commit, reduced, settings.haptics, puzzle]);
 
   const incorrect = useCallback((text: string, sub?: string) => {
     sfx.error();
@@ -169,7 +180,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
 
   const send = useCallback(async (typed: string) => {
     const p = progressRef.current;
-    if (!p || !puzzle || busy) return;
+    if (!p || !puzzle || busy || p.answers.length >= puzzle.prompts.length) return;
     setBusy(true);
     try {
       const o = await postAnswer({ mode, date: archive ? puzzle.date : undefined, index: p.answers.length, input: typed, used: usedKeys(p) });
@@ -190,7 +201,7 @@ export default function DailyGame({ mode, date, archive, onExit, onArchive }: {
   // ------------------------------------------------------------ the clock (paused while the server checks)
   useEffect(() => {
     const p = progressRef.current;
-    if (phase !== 'prompt' || busy || !p || !puzzle) return;
+    if (phase !== 'prompt' || busy || !p || !puzzle || idx >= puzzle.prompts.length) return;
     let lastWhole = Math.ceil(secondsLeft(p, idx));
     const id = setInterval(() => {
       const cur = progressRef.current!;
