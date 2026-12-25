@@ -16,8 +16,16 @@ describe('background circuits', () => {
     expect(trackById('yas-marina')?.current).toBe(true);
   });
   it('the next race is picked by default', () => {
-    expect(defaultTrackId(Date.UTC(2026, 11, 1))).toBe('yas-marina');
-    expect(defaultTrackId(Date.UTC(2026, 2, 1))).toBe(TRACKS.find((t) => t.round === 1)!.id);
+    // Read the dates from the calendar: the weekly data refresh moves SEASON on to the next year.
+    const cal = TRACKS.filter((t) => t.current).sort((a, b) => a.round! - b.round!);
+    const day = 86_400_000;
+    const at = (t: (typeof cal)[number]) => Date.parse(`${t.date}T12:00:00Z`);
+    const last = cal[cal.length - 1];
+    expect(defaultTrackId(Date.UTC(SEASON, 0, 1))).toBe(cal[0].id);
+    expect(defaultTrackId(at(cal[0]))).toBe(cal[0].id);
+    expect(defaultTrackId(at(cal[0]) + day)).toBe(cal[1].id);
+    expect(defaultTrackId(at(last))).toBe(last.id);
+    expect(defaultTrackId(at(last) + day)).toBe(last.id);
   });
   it('every circuit has a look, and old ones bring their era', () => {
     for (const t of TRACKS) {

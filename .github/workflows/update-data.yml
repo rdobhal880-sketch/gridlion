@@ -23,9 +23,9 @@ jobs:
       - run: npm test
       - name: Commit refreshed data
         run: |
-          if git diff --quiet -- data/generated; then echo "No data changes"; exit 0; fi
+          if git diff --quiet -- data/generated src/lib/scene; then echo "No data changes"; exit 0; fi
           git config user.name "gridlion-bot"
           git config user.email "gridlion-bot@users.noreply.github.com"
-          git add data/generated
+          git add data/generated src/lib/scene
           git commit -m "Refresh F1 data ($(date -u +%Y-%m-%d))"
           git push
