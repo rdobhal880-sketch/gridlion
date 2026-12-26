@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { catalogueContext, catalogueSize, gem, roomQuestions, streamIndex } from '../src/server/catalogue';
 import { redeem, verifyPass } from '../src/server/pass';
 import { answerUnlimited, nextQuestion, revealUnlimited } from '../src/server/unlimited';
-import { answerRoom, createRoom, joinRoom, leaveRoom, phaseAt, raceAgain, REVEAL_MS, roomState, setSettings, startRace, timeline, LIGHTS_MS, UNIQUE_BONUS } from '../src/server/rooms';
+import { answerRoom, AUTO_START_MS, createRoom, joinRoom, leaveRoom, openRooms, phaseAt, publicId, quickRace, raceAgain, REVEAL_MS, roomState, setSettings, startRace, timeline, LIGHTS_MS, UNIQUE_BONUS } from '../src/server/rooms';
 import { currentGrid } from '../src/server/game';
 
 const pid = (n: number) => `test-player-${n}-aaaaaaaa`;
@@ -88,8 +88,12 @@ describe('rooms: a race between friends', () => {
     expect(host.state.settings).toMatchObject({ seconds: 15, count: 3, mode: 'normal', visibility: 'private' });
     const base = { code: host.code };
 
-    // Public rooms are locked for now; only the host changes settings.
-    await expect(setSettings({ ...base, pid: pid(10), token: host.token, settings: { visibility: 'public' } })).rejects.toThrow(/coming soon/);
+    // Others in the room see a room-only id, never the player id behind it.
+    const seen = (n: number) => publicId(host.code, pid(n));
+    expect(host.state.you).toBe(seen(10));
+    expect(JSON.stringify(host.state)).not.toContain(pid(10));
+
+    // Only the host changes settings.
     const b = await joinRoom({ ...base, pid: pid(11), name: 'Ram', driverId: grid.drivers[3].id });
     expect(b.state.players.map((p) => p.name)).toEqual(['Ram', 'Ram 2']);
     await expect(setSettings({ ...base, pid: pid(11), token: b.token, settings: { seconds: 60 } })).rejects.toThrow(/host/);
@@ -126,8 +130,8 @@ describe('rooms: a race between friends', () => {
     const a1 = await answerRoom({ ...base, pid: pid(10), token: host.token, index: 0, input: answerFor('normal', qi, 0) });
     expect(a1.status).toBe('ok');
     s = await roomState({ ...base, pid: pid(11), token: b.token });
-    expect(s.locked).toEqual([pid(10)]);
-    expect(s.misses[pid(11)]).toBe(1);
+    expect(s.locked).toEqual([seen(10)]);
+    expect(s.misses[seen(11)]).toBe(1);
     // Nobody sees another player's answer before the reveal.
     expect(JSON.stringify(s)).not.toContain(answerFor('normal', qi, 0));
     expect((await answerRoom({ ...base, pid: pid(10), token: host.token, index: 0, input: answerFor('normal', qi, 1) })).status).toBe('locked');
@@ -141,8 +145,8 @@ describe('rooms: a race between friends', () => {
     expect(s.results).toHaveLength(1);
     const r = s.results[0];
     expect(r.gem.name.length).toBeGreaterThan(2);
-    expect(r.answers[pid(10)]!.unique).toBe(true);
-    expect(r.answers[pid(10)]!.bonus).toBe(UNIQUE_BONUS);
+    expect(r.answers[seen(10)]!.unique).toBe(true);
+    expect(r.answers[seen(10)]!.bonus).toBe(UNIQUE_BONUS);
     expect(s.standings).toHaveLength(2);
     expect(s.standings[0].points).toBeGreaterThanOrEqual(s.standings[1].points);
 
@@ -154,7 +158,7 @@ describe('rooms: a race between friends', () => {
     s = await roomState({ ...base, pid: pid(11), token: b.token });
     expect(s.phase.kind).toBe('finished');
     expect(s.results).toHaveLength(3);
-    expect(s.results[2].answers[pid(10)]).toBeNull();
+    expect(s.results[2].answers[seen(10)]).toBeNull();
 
     // Race again: back to the lobby, scores cleared.
     s = await raceAgain({ ...base, pid: pid(10), token: host.token });
@@ -165,7 +169,7 @@ describe('rooms: a race between friends', () => {
     // The host leaving hands the room over.
     await leaveRoom({ ...base, pid: pid(10), token: host.token });
     s = await roomState({ ...base, pid: pid(11), token: b.token });
-    expect(s.host).toBe(pid(11));
+    expect(s.host).toBe(seen(11));
     await expect(roomState({ ...base, pid: pid(10), token: host.token })).rejects.toThrow(/no longer/);
   });
 
@@ -173,5 +177,60 @@ describe('rooms: a race between friends', () => {
     const h = await createRoom({ pid: pid(30), name: 'A' });
     await expect(roomState({ code: h.code, pid: pid(30), token: 'x'.repeat(22) })).rejects.toThrow(/Not in this room/);
     await expect(joinRoom({ code: 'ZZZZZ', pid: pid(31) })).rejects.toThrow(/No room/);
+  });
+});
+
+describe('rooms: public', () => {
+  it('lists open rooms, hides typed names, and starts by itself without the drivers who left', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const t0 = Date.now();
+    const grid = currentGrid();
+    const priv = await createRoom({ pid: pid(40), name: 'Hidden' });
+    const a = await quickRace({ pid: pid(41), name: 'rude words', driverId: grid.drivers[0].id });
+    expect(a.state.settings.visibility).toBe('public');
+    expect(a.state.players[0].name).toBe(grid.drivers[0].last);
+    expect(a.state.autoAt).toBeNull();
+    const list = (await openRooms()).rooms;
+    expect(list.map((r) => r.code)).toContain(a.code);
+    expect(list.map((r) => r.code)).not.toContain(priv.code);
+
+    // Quick race fills the open room rather than making another; Niche players don't land in it.
+    const b = await quickRace({ pid: pid(42), driverId: grid.drivers[1].id });
+    expect(b.code).toBe(a.code);
+    expect(b.state.autoAt).toBe(t0 + AUTO_START_MS);
+    expect((await quickRace({ pid: pid(43), mode: 'niche' })).code).not.toBe(a.code);
+    const c = await joinRoom({ code: a.code, pid: pid(44), driverId: grid.drivers[2].id });
+
+    // Two phones keep asking for the room; the third has gone quiet.
+    const poll = (n: number, token: string) => roomState({ code: a.code, pid: pid(n), token });
+    for (let t = 6000; t < AUTO_START_MS; t += 6000) { vi.setSystemTime(t0 + t); await poll(41, a.token); await poll(42, b.token); }
+    vi.setSystemTime(t0 + AUTO_START_MS + 10);
+    const s = await poll(41, a.token);
+    expect(s.phase.kind).toBe('lights');
+    expect(s.players).toHaveLength(2);
+    await expect(poll(44, c.token)).rejects.toThrow(/no longer/);
+    expect((await openRooms()).rooms.map((r) => r.code)).not.toContain(a.code);
+  });
+
+  it('takes an abandoned room off the list, and drops the countdown when only one driver is left', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const t0 = Date.now() + 3600_000;
+    vi.setSystemTime(t0);
+    const a = await createRoom({ pid: pid(50), settings: { visibility: 'public' } });
+    const b = await joinRoom({ code: a.code, pid: pid(51) });
+    expect(b.state.autoAt).not.toBeNull();
+    await leaveRoom({ code: a.code, pid: pid(51), token: b.token });
+    expect((await roomState({ code: a.code, pid: pid(50), token: a.token })).autoAt).toBeNull();
+    expect((await openRooms()).rooms).toHaveLength(1);
+    vi.setSystemTime(t0 + 40_000);
+    expect((await openRooms()).rooms).toHaveLength(0);
+  });
+
+  it('renames everyone when a private room goes public', async () => {
+    const a = await createRoom({ pid: pid(60), name: 'Typed Name' });
+    const s = await setSettings({ code: a.code, pid: pid(60), token: a.token, settings: { visibility: 'public' } });
+    expect(s.players[0].name).toBe(s.players[0].driver.last);
+    expect((await setSettings({ code: a.code, pid: pid(60), token: a.token, settings: { visibility: 'private' } })).settings.visibility).toBe('private');
+    expect((await openRooms()).rooms.map((r) => r.code)).not.toContain(a.code);
   });
 });

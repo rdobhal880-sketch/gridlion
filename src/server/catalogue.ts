@@ -21,6 +21,7 @@ export interface CatalogueItem { s: PromptSpec; d: string; g: string }
 const CATALOGUE: Record<Mode, CatalogueItem[]> = { normal: normal as CatalogueItem[], niche: niche as CatalogueItem[] };
 
 export const catalogueSize = (mode: Mode) => CATALOGUE[mode].length;
+export const catalogueItems = (mode: Mode): readonly CatalogueItem[] => CATALOGUE[mode];
 
 export interface CatalogueQuestion { text: string; kind: EntityKind; difficulty: string }
 
@@ -54,6 +55,8 @@ export function gem(mode: Mode, i: number): { name: string; fact: string } {
 }
 
 const RAMP: Record<string, number> = { easy: 0, medium: 1, wildcard: 2, hard: 3, veryhard: 4 };
+
+export const rampOf = (difficulty: string) => RAMP[difficulty] ?? 2;
 
 /** Shuffle a catalogue, then sort each block of `block` into an easy → hard ramp. */
 function ramped(mode: Mode, seed: string, block = 7): number[] {

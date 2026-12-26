@@ -75,3 +75,21 @@ export const roomPost = <T>(action: string, body: Record<string, unknown>) =>
   call<T>('/api/room', { method: 'POST', body: JSON.stringify({ action, ...body }) }, 0);
 export const roomGet = (code: string, pid: string, token: string, signal?: AbortSignal) =>
   call<PublicRoom>(`/api/room?code=${code}&pid=${encodeURIComponent(pid)}&token=${encodeURIComponent(token)}`, { signal }, 0);
+
+// ------------------------------------------------------------------ themed packs
+export const packNext = (b: { pack: string; n: number }) =>
+  call<UnlimitedQuestion>('/api/packs/next', { method: 'POST', body: JSON.stringify(b) });
+export const packAnswer = (b: { qid: string; input: string }) =>
+  call<UnlimitedOutcome>('/api/packs/answer', { method: 'POST', body: JSON.stringify(b) });
+export const packReveal = (b: { qid: string }) =>
+  call<{ gem: { name: string; fact: string } }>('/api/packs/reveal', { method: 'POST', body: JSON.stringify(b) });
+
+// ------------------------------------------------------------------ online modes (rooms, leagues)
+import type { LeagueTable } from '@/server/leagues';
+import type { OpenRoom } from '@/server/rooms';
+export type { LeagueTable, OpenRoom };
+
+/** Whether the shared database behind rooms and leagues is connected. */
+export const fetchOnline = () => call<{ ready: boolean }>('/api/online');
+export const leaguePost = <T,>(action: string, body: Record<string, unknown>) =>
+  call<T>('/api/league', { method: 'POST', body: JSON.stringify({ action, ...body }) }, 0);

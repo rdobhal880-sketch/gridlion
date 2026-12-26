@@ -135,7 +135,7 @@ export interface Stats {
   stages: Record<string, number>;
 }
 
-function finishedDays(mode: Mode): DayProgress[] {
+export function finishedDays(mode: Mode): DayProgress[] {
   const byDate = new Map<string, DayProgress>();
   for (const k of keysWithPrefix(`gridlion:daily-${mode}:`)) {
     const old = readJSON<LegacyDay | null>(k, null);

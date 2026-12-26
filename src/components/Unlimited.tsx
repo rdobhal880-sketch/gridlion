@@ -27,9 +27,9 @@ const MODE_INFO: Record<Mode, { title: string; desc: string; color: string }> = 
 };
 
 /** Where each mode's endless run is up to on this device (so questions don't repeat). */
-interface RunSave { seed: string; n: number; best: number }
-const runKey = (mode: Mode) => `gridlion:unlimited:${mode}`;
-function loadRun(mode: Mode): RunSave {
+export interface RunSave { seed: string; n: number; best: number }
+const runKey = (id: string) => `gridlion:unlimited:${id}`;
+export function loadRun(mode: string): RunSave {
   try {
     const r = JSON.parse(localStorage.getItem(runKey(mode)) ?? 'null') as RunSave | null;
     if (r && typeof r.seed === 'string' && Number.isInteger(r.n)) return r;
@@ -37,7 +37,7 @@ function loadRun(mode: Mode): RunSave {
   const seed = Math.random().toString(36).slice(2, 12);
   return { seed, n: 0, best: 0 };
 }
-const saveRun = (mode: Mode, r: RunSave) => { try { localStorage.setItem(runKey(mode), JSON.stringify(r)); } catch { /* private mode */ } };
+const saveRun = (mode: string, r: RunSave) => { try { localStorage.setItem(runKey(mode), JSON.stringify(r)); } catch { /* private mode */ } };
 
 export default function Unlimited({ onExit }: { onExit: () => void }) {
   const reduced = useReducedMotion();
@@ -52,7 +52,7 @@ export default function Unlimited({ onExit }: { onExit: () => void }) {
   if (!pass) return <Paywall reduced={reduced} notice={notice} onPass={(p) => { setNotice(null); setPass(p); }} onExit={onExit} />;
   if (mode && !garage) return <GarageSetup reduced={reduced} onDone={() => undefined} onCancel={() => setMode(null)} />;
   if (!mode) return <ModePick pass={pass} reduced={reduced} onPick={(m) => { unlockAudio(); setMode(m); }} onExit={onExit} />;
-  return <UnlimitedRun key={mode} mode={mode} pass={pass} onSwitch={() => setMode(null)} onExit={onExit}
+  return <UnlimitedRun key={mode} mode={mode} source={passSource(mode, pass)} switchLabel={`Switch to ${mode === 'normal' ? 'Niche' : 'Normal'}`} onSwitch={() => setMode(null)} onExit={onExit}
     onExpired={() => { setNotice('Your Unlimited pass has ended.'); setPass(null); setMode(null); }} />;
 }
 
@@ -168,11 +168,29 @@ function ModePick({ pass, reduced, onPick, onExit }: { pass: StoredPass; reduced
 }
 
 // ------------------------------------------------------------------ the endless run
+/** Where a run's questions come from: the endless catalogue (with a pass) or a themed pack. */
+export interface RunSource {
+  /** Key for this run's save on this device. */
+  id: string; title: string; badge: string; color: string;
+  /** Set for a run that ends after this many questions. It always starts from the first one. */
+  count?: number;
+  next: (n: number, seed: string) => Promise<UnlimitedQuestion>;
+  answer: (qid: string, input: string) => ReturnType<typeof unlimitedAnswer>;
+  reveal: (qid: string) => ReturnType<typeof unlimitedReveal>;
+}
+const passSource = (mode: Mode, pass: StoredPass): RunSource => ({
+  id: mode, title: 'Unlimited', badge: MODE_INFO[mode].title, color: MODE_INFO[mode].color,
+  next: (n, seed) => unlimitedNext({ mode, pid: playerId(), pass: pass.token, seed, n }),
+  answer: (qid, input) => unlimitedAnswer({ qid, pid: playerId(), pass: pass.token, input }),
+  reveal: (qid) => unlimitedReveal({ qid, pid: playerId(), pass: pass.token }),
+});
+
 type Phase = 'loading' | 'lights' | 'prompt' | 'run' | 'summary' | 'error';
 interface Session { answered: number; points: number; meters: number; slams: number; streak: number; bestStreak: number; stages: (TierId | 'none')[] }
 const FRESH: Session = { answered: 0, points: 0, meters: 0, slams: 0, streak: 0, bestStreak: 0, stages: [] };
 
-function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode; pass: StoredPass; onSwitch: () => void; onExit: () => void; onExpired: () => void }) {
+export function UnlimitedRun({ mode, source: src, switchLabel, onSwitch, onExit, onExpired }: { mode: Mode; source: RunSource; switchLabel: string; onSwitch: () => void; onExit: () => void; onExpired: () => void }) {
+  const source = useRef(src).current; // the run keeps the questions it started with
   const reduced = useReducedMotion();
   const settings = useSettings();
   const garage = useGarage((s) => s.garage);
@@ -182,7 +200,7 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
 
   const [phase, setPhase] = useState<Phase>('lights');
   const [q, setQ] = useState<UnlimitedQuestion | null>(null);
-  const [run, setRun] = useState<RunSave>(() => loadRun(mode));
+  const [run, setRun] = useState<RunSave>(() => { const r = loadRun(source.id); return source.count ? { ...r, n: 0 } : r; });
   const [session, setSession] = useState<Session>(FRESH);
   const [input, setInput] = useState('');
   const [wrong, setWrong] = useState<Wrong | null>(null);
@@ -195,9 +213,7 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
   const [mood, setMood] = useState<CamMood>('focused');
   const [err, setErr] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const pid = useRef('');
   const pending = useRef<Promise<UnlimitedQuestion> | null>(null);
-  useEffect(() => { pid.current = playerId(); }, []);
 
   const fail = useCallback((e: unknown) => {
     if (e instanceof ApiError && e.status === 402) { onExpired(); return; }
@@ -205,7 +221,7 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
     setPhase('error');
   }, [onExpired]);
 
-  const fetchQ = useCallback((n: number) => unlimitedNext({ mode, pid: pid.current || playerId(), pass: pass.token, seed: run.seed, n }), [mode, pass.token, run.seed]);
+  const fetchQ = useCallback((n: number) => source.next(n, run.seed), [source, run.seed]);
 
   const show = useCallback((nq: UnlimitedQuestion) => {
     setQ(nq); setInput(''); setWrong(null); setMisses(0); setResult(null); setShowCard(false); setMood('focused');
@@ -244,10 +260,11 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
     // Load the next question while the car runs.
     const next = run.n + 1;
     const saved = { ...run, n: next };
-    setRun(saved); saveRun(mode, saved);
+    setRun(saved); saveRun(source.id, saved);
+    if (source.count && next >= source.count) { pending.current = null; return; }
     pending.current = fetchQ(next);
     pending.current.catch(() => undefined);
-  }, [reduced, settings.haptics, run, mode, fetchQ]);
+  }, [reduced, settings.haptics, run, source, fetchQ]);
 
   const submit = async () => {
     unlockAudio();
@@ -255,7 +272,7 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
     if (phase !== 'prompt' || busy || !typed || !q) return;
     setBusy(true);
     try {
-      const o = await unlimitedAnswer({ qid: q.qid, pid: pid.current, pass: pass.token, input: typed });
+      const o = await source.answer(q.qid, typed);
       if (o.status === 'ok') {
         finish({ text: q.text, input: o.input, status: 'ok', name: o.name, corrected: o.corrected, tier: o.tier, points: o.points, meters: o.meters, misses }, o.gem ?? null);
       } else if (o.status === 'ambiguous') {
@@ -286,13 +303,13 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
       if (s <= 0) {
         clearInterval(id);
         const typed = (inputRef.current?.value ?? '').trim();
-        unlimitedReveal({ qid: q.qid, pid: pid.current, pass: pass.token })
+        source.reveal(q.qid)
           .then((r) => finish({ text: q.text, input: typed, status: 'timeout', tier: 'none', points: 0, meters: 0, misses }, r.gem))
           .catch(() => finish({ text: q.text, input: typed, status: 'timeout', tier: 'none', points: 0, meters: 0, misses }, null));
       }
     }, 100);
     return () => clearInterval(id);
-  }, [phase, busy, q, seconds, shownAt, finish, pass.token, misses]);
+  }, [phase, busy, q, seconds, shownAt, finish, source, misses]);
 
   const next = useCallback(() => {
     setPhase('loading');
@@ -304,22 +321,33 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
     setPhase('summary');
     sfx.flag();
     setSession((s) => {
-      if (s.points > run.best) { const saved = { ...run, best: s.points }; setRun(saved); saveRun(mode, saved); }
+      if (s.points > run.best) { const saved = { ...run, best: s.points }; setRun(saved); saveRun(source.id, saved); }
       return s;
     });
-  }, [run, mode]);
+  }, [run, source]);
+
+  /** Every question in a fixed-length run is answered. */
+  const over = !!source.count && run.n >= source.count;
+  const advance = useCallback(() => (over ? boxBox() : next()), [over, boxBox, next]);
+  const again = () => {
+    setSession(FRESH);
+    if (!source.count) { next(); return; }
+    setRun((r) => ({ ...r, n: 0 }));
+    pending.current = fetchQ(0);
+    pending.current.catch(() => undefined);
+    setPhase('lights');
+  };
 
   useEffect(() => {
     if (phase !== 'run' || !showCard) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); next(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Enter') { e.preventDefault(); advance(); } };
     const t = setTimeout(() => addEventListener('keydown', onKey), 350);
     return () => { clearTimeout(t); removeEventListener('keydown', onKey); };
-  }, [phase, showCard, next]);
+  }, [phase, showCard, advance]);
 
   const preview = useNamePreview(q?.kind, input, settings.preview && phase === 'prompt');
   const radio = result ? lineFor((stageOf(result.a.tier) ?? STALLED).radio, `unl-${run.seed}-${run.n}`).replace('{name}', garage?.driverFirst ?? 'driver') : '';
   const lowTime = phase === 'prompt' && !busy && left <= 5;
-  const info = MODE_INFO[mode];
 
   if (phase === 'error') {
     return (
@@ -335,8 +363,8 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
     return (
       <div className="relative z-10 mx-auto max-w-xl px-4 pb-[40vh] pt-2">
         <motion.section initial={reduced ? { opacity: 0 } : { opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="glass p-6 text-center sm:p-8">
-          <p className="cond text-lg font-bold text-mute">Unlimited · {info.title}</p>
-          <h1 className="text-5xl font-black italic">Box, box!</h1>
+          <p className="cond text-lg font-bold text-mute">{source.title} · {source.badge}</p>
+          <h1 className="text-5xl font-black italic">{over ? 'Chequered flag!' : 'Box, box!'}</h1>
           <dl className="mt-5 grid grid-cols-3 gap-2">
             {[['Questions', session.answered], ['Points', session.points], ['Distance', fmtKm(session.meters)]].map(([k, v]) => (
               <div key={k} className="rounded-2xl bg-white/[0.05] p-3"><dt className="cond text-sm text-mute">{k}</dt><dd className="num text-2xl">{v}</dd></div>
@@ -349,8 +377,8 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
           </ul>
           <p className="mt-3 text-mute">Longest run of correct answers: {session.bestStreak}{session.points >= run.best && session.points > 0 ? ' · a new best for this device!' : ''}</p>
           <div className="mt-6 flex flex-wrap justify-center gap-2">
-            <button className="btn btn-primary text-xl" onClick={() => { setSession(FRESH); next(); }} autoFocus>Keep racing</button>
-            <button className="btn btn-ghost" onClick={onSwitch}>Switch to {mode === 'normal' ? 'Niche' : 'Normal'}</button>
+            <button className="btn btn-primary text-xl" onClick={again} autoFocus>{source.count ? 'Race it again' : 'Keep racing'}</button>
+            <button className="btn btn-ghost" onClick={onSwitch}>{switchLabel}</button>
             <button className="btn btn-ghost" onClick={onExit}>Menu</button>
           </div>
         </motion.section>
@@ -370,12 +398,12 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
         {/* Timing strip: endless, so it shows the last answers as a trail */}
         <div className="glass flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
           <div className="flex items-baseline gap-2">
-            <span className="cond text-2xl font-extrabold italic leading-none">Unlimited</span>
-            <span className={`cond rounded px-1.5 text-sm font-bold ${mode === 'niche' ? 'bg-[#a855f7] text-white' : 'bg-ink text-bg'}`}>{info.title}</span>
+            <span className="cond text-2xl font-extrabold italic leading-none">{source.title}</span>
+            <span className="cond rounded px-1.5 text-sm font-bold" style={{ background: source.color, color: source.color === '#a855f7' ? '#fff' : '#141233' }}>{source.badge}</span>
           </div>
           <ol className="order-3 flex w-full gap-1 sm:order-none sm:w-auto sm:flex-1" aria-label={`${session.answered} answered this session`}>
-            {Array.from({ length: 12 }, (_, i) => {
-              const k = session.stages[session.stages.length - 12 + i];
+            {Array.from({ length: source.count ?? 12 }, (_, i) => {
+              const k = session.stages[source.count ? i : session.stages.length - 12 + i];
               const color = k ? (k === 'none' ? STALLED.color : stageOf(k)?.color) : undefined;
               return <li key={i} className="h-2 flex-1 rounded-full bg-white/10" style={color ? { background: color } : undefined} />;
             })}
@@ -392,7 +420,7 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
           {phase === 'loading' && <motion.p key="loading" className="cond animate-pulse py-10 text-center text-2xl text-mute" exit={{ opacity: 0 }}>Next question…</motion.p>}
           {(phase === 'prompt' || phase === 'run') && q && (
             <motion.div key={q.qid} exit={{ opacity: 0, x: reduced ? 0 : -60 }} transition={{ duration: 0.25 }} className="space-y-3">
-              <PromptCard index={run.n - (phase === 'run' ? 1 : 0)} total={Infinity} difficulty={DIFF_LABEL[q.difficulty] ?? ''} reduced={reduced} compact={phase === 'run'} endless>
+              <PromptCard index={run.n - (phase === 'run' ? 1 : 0)} total={source.count ?? Infinity} difficulty={DIFF_LABEL[q.difficulty] ?? ''} reduced={reduced} compact={phase === 'run'} endless={!source.count}>
                 <h1 className={`text-balance font-bold leading-[1.1] ${phase === 'run' ? 'text-lg text-mute sm:text-xl' : 'text-[clamp(1.6rem,4.4vw,2.6rem)]'}`}>{q.text}</h1>
               </PromptCard>
               <AnimatePresence mode="wait">
@@ -402,7 +430,7 @@ function UnlimitedRun({ mode, pass, onSwitch, onExit, onExpired }: { mode: Mode;
                 )}
                 {phase === 'run' && result && showCard && (
                   <StageCard key={`r${run.n}`} a={result.a} seed={`unl-${run.seed}-${run.n}`} totalMeters={session.meters} radio={radio}
-                    driverName={garage?.driverLast ?? 'Driver'} teamColor={livery.primary} onNext={next} last={false} reduced={reduced} nextLabel="Next question"
+                    driverName={garage?.driverLast ?? 'Driver'} teamColor={livery.primary} onNext={advance} last={over} reduced={reduced}
                     extra={result.gem?.name ? (
                       result.a.name === result.gem.name ? null : (
                         <div className="mx-auto mt-4 max-w-md rounded-xl bg-[#a855f7]/15 px-4 py-2 text-left">

@@ -8,6 +8,7 @@ import { useGarage } from '@/lib/client/garage';
 import { liveryFor } from '@/lib/teams';
 import { useTrack } from '@/lib/client/track';
 import { ERA_LABEL } from '@/lib/scene/looks';
+import { applySave, makeSave, readSave } from '@/lib/client/savefile';
 import StageIcon from './StageIcon';
 
 export function Modal({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
@@ -102,6 +103,50 @@ function Toggle({ label, value, onChange, hint }: { label: string; value: boolea
   );
 }
 
+/** Save everything to a file, or load one from another device. */
+function SaveRow() {
+  const file = useRef<HTMLInputElement>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [pending, setPending] = useState<Record<string, string> | null>(null);
+  const save = async () => {
+    const f = new File([makeSave()], `gridlion-save-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
+    try { if (navigator.canShare?.({ files: [f] })) { await navigator.share({ files: [f] }); return; } } catch (e) { if ((e as Error).name === 'AbortError') return; }
+    const url = URL.createObjectURL(f);
+    const a = document.createElement('a');
+    a.href = url; a.download = f.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+  return (
+    <div className="py-3">
+      <span className="font-semibold">Save file</span>
+      <span className="block text-sm text-mute">Moves your streaks, trophies, garage and leagues to another device. Keep it to yourself: whoever has it can play as you.</span>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button className="btn btn-ghost !min-h-[44px]" onClick={() => void save()}>Save to a file</button>
+        <button className="btn btn-ghost !min-h-[44px]" onClick={() => file.current?.click()}>Load a file</button>
+        <input ref={file} type="file" accept=".json,application/json" className="hidden" aria-label="Load a save file" onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          setPending(null); setNote(null);
+          f?.text().then((t) => setPending(readSave(t))).catch((x: Error) => setNote(x.message));
+        }} />
+      </div>
+      <div role="status">
+        {note && <p className="mt-2 font-semibold text-[#ff8a94]">{note}</p>}
+        {pending && (
+          <div className="mt-2 rounded-xl bg-white/10 p-3">
+            <p className="font-semibold">This replaces the results on this device.</p>
+            <div className="mt-2 flex gap-2">
+              <button className="btn btn-primary !min-h-[44px]" onClick={() => { try { applySave(pending); location.reload(); } catch (x) { setPending(null); setNote((x as Error).message); } }}>Replace and load</button>
+              <button className="btn btn-ghost !min-h-[44px]" onClick={() => setPending(null)}>Cancel</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function SettingsPanel({ open, onClose, onGarage, onTrack }: { open: boolean; onClose: () => void; onGarage: () => void; onTrack: () => void }) {
   const s = useSettings();
   const garage = useGarage((g) => g.garage);
@@ -145,6 +190,7 @@ export function SettingsPanel({ open, onClose, onGarage, onTrack }: { open: bool
             <svg aria-hidden="true" viewBox="0 0 12 8" className="pointer-events-none absolute right-3.5 top-1/2 h-2 w-3 -translate-y-1/2"><path d="M1 1l5 5 5-5" stroke="#f5f3ff" strokeWidth="1.8" fill="none" strokeLinecap="round" /></svg>
           </span>
         </label>
+        <SaveRow />
       </div>
     </Modal>
   );
@@ -159,7 +205,11 @@ export function Faq() {
     ['What happens when I’m wrong?', 'You see “That’s incorrect” and keep guessing until the clock runs out. Only your first correct answer scores. A wrong answer is never quietly “corrected” into a right one. If several people share a surname, you’re asked to type the full name, and that doesn’t count as a wrong guess.'],
     ['How do “today’s players” work?', 'Every finished race is counted once, and your result is placed on the curve of everyone who has finished today. Until enough people have finished, the curve is our estimate of how players answer today’s questions, and it says so.'],
     ['Normal or Niche?', 'Normal is for every fan: famous teams, modern eras, plenty of ways in. Niche is for the anoraks: older seasons, stacked questions, single races. They have different questions and separate streaks.'],
-    ['How does Head to head work?', 'One person hosts a private room and shares the 5-character code. Up to 8 drivers answer the same questions at the same time. The host picks the time per question, how many questions and Normal or Niche. Rarer answers score more, an answer nobody else in the room gave earns +10, and after each question everyone’s answers are revealed on the timing screen. Top scorer takes pole. Public rooms are coming soon.'],
+    ['How does Head to head work?', 'One person hosts a private room and shares the 5-character code. Up to 8 drivers answer the same questions at the same time. The host picks the time per question, how many questions and Normal or Niche. Rarer answers score more, an answer nobody else in the room gave earns +10, and after each question everyone’s answers are revealed on the timing screen. Top scorer takes pole. To race people you don’t know, tap Quick race or join a room from the public list. Public races start 30 seconds after a second driver joins, and everyone goes by their driver’s name.'],
+    ['How does a friends league work?', 'Start a league, share its code, and race the daily Grands Prix as usual. Points from Normal and Niche are added up from Monday to Sunday (UTC), then the table starts again. Up to 30 people can join.'],
+    ['What are themed packs?', 'Ten questions on one subject, like Ferrari, Monaco or the 1980s. They’re free and you can race them again to beat your best.'],
+    ['Can I move to a new phone?', 'Yes. Open Settings, choose Save to a file, send the file to your new phone, and use Load a file there. It carries your streaks, trophies, garage and leagues.'],
+    ['How do I put GRIDLION on my home screen?', 'On an iPhone, open the site in Safari, tap the Share button, then Add to Home Screen. On Android, open the Chrome menu and tap Add to Home screen.'],
     ['What is Unlimited?', 'A paid mode with questions that never run out: thousands of them, in a fresh order every run, in Normal or Niche. You keep going until you call “Box box”. An access code unlocks it free for a week.'],
     ['Can I answer with cars?', 'Some questions ask for cars, like “Name an F1 car built by Ferrari”. Type the model name (F2004, MP4/4, RB19, Lotus 72). Lettered versions such as 72B/72D count as the same car.'],
     ['Which drivers can I pick for my garage?', 'Everyone who started the most recent Grand Prix, with the team they drove for. The list updates by itself through the season.'],

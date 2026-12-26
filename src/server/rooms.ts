@@ -1,7 +1,9 @@
 /**
  * HEAD-TO-HEAD QUALIFYING ROOMS: up to 8 players answer the same questions at the same time.
- * The host picks the time per question, how many questions and Normal or Niche. Rooms are private
- * (join with the code); public rooms are planned but locked for now.
+ * The host picks the time per question, how many questions and Normal or Niche. Private rooms are
+ * joined with the code. Public rooms are also listed for anyone to join: strangers meet there, so
+ * everyone is shown under their driver's name (no typed names), a race starts by itself once two
+ * drivers are in, and drivers whose phone has gone quiet are left out of it.
  *
  * Timeline (all from the server clock, so every phone stays in step):
  *   startAt − LIGHTS … startAt   start lights
@@ -41,7 +43,10 @@ interface Room {
   code: string; created: number; host: string; status: 'lobby' | 'racing'; round: number;
   settings: RoomSettings; players: RoomPlayer[];
   /** Set when a race starts. */
-  startAt?: number; qs?: number[]; mode?: Mode; seconds?: number;
+  startAt?: number;
+  /** Public rooms: when the race starts by itself (set once two drivers are in). */
+  autoAt?: number;
+  qs?: number[]; mode?: Mode; seconds?: number;
 }
 interface Locked { e: string; key: string; tier: TierId; points: number; meters: number; ms: number }
 
@@ -49,6 +54,18 @@ const DEFAULTS: RoomSettings = { seconds: 20, count: 7, mode: 'normal', visibili
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const roomKey = (code: string) => `gl:room:${code}`;
 const ansKey = (code: string) => `gl:room:${code}:a`;
+/** Public rooms: when each driver's phone last asked for the room. */
+const seenKey = (code: string) => `gl:room:${code}:seen`;
+/** Public rooms with somebody in the lobby: code → last seen. */
+const PUBLIC_KEY = 'gl:public';
+export const AUTO_START_MS = 30_000;
+const SEEN_EVERY_MS = 5000;
+const GONE_MS = 20_000;
+/**
+ * How a driver is known to the others in the room. Player ids stay between each phone and the
+ * server: with one, somebody else could take over that player's place.
+ */
+export const publicId = (code: string, pid: string) => createHmac('sha256', passSecret()).update(`driver|${code}|${pid}`).digest('base64url').slice(0, 12);
 const tokenFor = (code: string, pid: string) => createHmac('sha256', passSecret()).update(`room|${code}|${pid}`).digest('base64url').slice(0, 22);
 
 function ready() {
@@ -80,11 +97,11 @@ function driverFor(driverId: unknown, carTeam: unknown, skin?: unknown): RoomDri
 
 function cleanSettings(s: unknown, prev: RoomSettings): RoomSettings {
   const o = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
-  if (o.visibility === 'public') throw new GameError('Public rooms are coming soon. Rooms are private for now.');
   const seconds = SECONDS_OPTIONS.includes(Number(o.seconds) as never) ? Number(o.seconds) : prev.seconds;
   const count = COUNT_OPTIONS.includes(Number(o.count) as never) ? Number(o.count) : prev.count;
   const mode = typeof o.mode === 'string' && MODES.includes(o.mode as Mode) ? (o.mode as Mode) : prev.mode;
-  return { seconds, count, mode, visibility: 'private' };
+  const visibility = o.visibility === 'public' || o.visibility === 'private' ? o.visibility : prev.visibility;
+  return { seconds, count, mode, visibility };
 }
 
 async function load(code: string): Promise<[Room, string]> {
@@ -141,6 +158,8 @@ export function phaseAt(now: number, startAt: number, slots: Slot[], finishAt: n
 export interface PublicRoom {
   now: number; code: string; you: string; host: string; round: number;
   settings: RoomSettings;
+  /** Public rooms: the server time the race starts by itself, once two drivers are in. */
+  autoAt: number | null;
   players: (Omit<RoomPlayer, 'joinedAt'> & { host: boolean })[];
   phase: Phase;
   /** The live question (sent a moment before it starts, so every phone shows it on time). */
@@ -155,8 +174,21 @@ export interface PublicRoom {
 }
 
 function toPublic(room: Room, hash: Record<string, string>, pid: string, now: number): PublicRoom {
+  const s = buildState(room, hash, pid, now);
+  const id = (p: string) => publicId(room.code, p);
+  const keys = <T,>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [id(k), v]));
+  return {
+    ...s, you: id(s.you), host: id(s.host),
+    players: s.players.map((p) => ({ ...p, pid: id(p.pid) })),
+    locked: s.locked.map(id), misses: keys(s.misses),
+    results: s.results.map((x) => ({ ...x, answers: keys(x.answers) })),
+    standings: s.standings.map((x) => ({ ...x, pid: id(x.pid) })),
+  };
+}
+
+function buildState(room: Room, hash: Record<string, string>, pid: string, now: number): PublicRoom {
   const base = {
-    now, code: room.code, you: pid, host: room.host, round: room.round, settings: room.settings,
+    now, code: room.code, you: pid, host: room.host, round: room.round, settings: room.settings, autoAt: room.status === 'lobby' ? room.autoAt ?? null : null,
     players: room.players.map(({ joinedAt: _j, ...p }) => ({ ...p, host: p.pid === room.host })),
   };
   const empty = { question: null, total: room.settings.count, locked: [], misses: {}, mine: null, results: [], standings: room.players.map((p) => ({ pid: p.pid, points: 0, meters: 0, ms: 0, slams: 0, answered: 0 })) };
@@ -217,6 +249,83 @@ function questionText(mode: Mode, i: number) {
 // ------------------------------------------------------------------ actions
 interface Identity { pid?: unknown; name?: unknown; driverId?: unknown; teamId?: unknown; skin?: unknown }
 
+/** Public rooms show everyone under their driver's name, so strangers never see typed text. */
+const nameFor = (r: Room, typed: unknown, driver: RoomDriver, pid: string) =>
+  uniqueName(r, r.settings.visibility === 'public' ? driver.last : cleanName(typed, driver.last), pid);
+
+/** Starts, keeps or clears a public room's countdown after its drivers changed. */
+function setCountdown(r: Room, now = Date.now()): Room {
+  if (r.settings.visibility === 'public' && r.status === 'lobby' && r.players.length > 1) r.autoAt ??= now + AUTO_START_MS;
+  else delete r.autoAt;
+  return r;
+}
+
+function begin(r: Room): Room {
+  const seed = `${r.code}:${r.round}:${Date.now()}`;
+  r.status = 'racing';
+  r.mode = r.settings.mode;
+  r.seconds = r.settings.seconds;
+  r.qs = roomQuestions(r.settings.mode, seed, r.settings.count);
+  r.startAt = Date.now() + LIGHTS_MS;
+  delete r.autoAt;
+  return r;
+}
+
+const seenAt = new Map<string, number>();
+/** Notes that this driver is here (at most every few seconds), and keeps the room on the public list. */
+async function touch(room: Room, pid: string, now: number, force = false): Promise<void> {
+  if (room.settings.visibility !== 'public') return;
+  const k = `${room.code}:${pid}`;
+  if (!force && now - (seenAt.get(k) ?? 0) < SEEN_EVERY_MS) return;
+  seenAt.set(k, now);
+  if (seenAt.size > 5000) for (const [x, t] of seenAt) if (now - t > 60_000) seenAt.delete(x);
+  await store.hset(seenKey(room.code), pid, String(now), TTL);
+  if (room.status === 'lobby') await store.hset(PUBLIC_KEY, room.code, String(now), TTL);
+}
+
+/** The countdown is over: race with everyone still here, or keep waiting if only one is left. */
+async function autoStart(code: string, now: number): Promise<Room> {
+  const [, [seen]] = await store.getMany([], [seenKey(code)]);
+  return (await update(code, (r) => {
+    if (r.status !== 'lobby' || !r.autoAt || now < r.autoAt) return r;
+    const here = r.players.filter((p) => now - Math.max(Number(seen[p.pid] ?? 0), p.joinedAt) < GONE_MS);
+    if (here.length) r.players = here;
+    if (!r.players.some((p) => p.pid === r.host)) r.host = r.players[0].pid;
+    if (r.players.length < 2) { delete r.autoAt; return r; }
+    return begin(r);
+  }))!;
+}
+
+export interface OpenRoom { code: string; host: string; players: number; max: number; settings: RoomSettings; startsIn: number | null }
+
+/** Public rooms you can join right now, fullest first. */
+export async function openRooms(): Promise<{ rooms: OpenRoom[] }> {
+  ready();
+  const now = Date.now();
+  const [, [index]] = await store.getMany([], [PUBLIC_KEY]);
+  const live = Object.entries(index).filter(([, t]) => now - Number(t) < GONE_MS).sort((a, b) => Number(b[1]) - Number(a[1])).slice(0, 40).map(([c]) => c);
+  await store.hdel(PUBLIC_KEY, ...Object.entries(index).filter(([, t]) => now - Number(t) > 60_000).map(([c]) => c));
+  const [raws] = await store.getMany(live.map(roomKey));
+  const rooms = raws.filter((x): x is string => !!x).map((x) => JSON.parse(x) as Room)
+    .filter((r) => r.status === 'lobby' && r.settings.visibility === 'public' && r.players.length < MAX_PLAYERS)
+    .sort((a, b) => b.players.length - a.players.length)
+    .slice(0, 20)
+    .map((r) => ({
+      code: r.code, host: r.players.find((p) => p.pid === r.host)?.name ?? '', players: r.players.length, max: MAX_PLAYERS,
+      settings: r.settings, startsIn: r.autoAt ? Math.max(0, r.autoAt - now) : null,
+    }));
+  return { rooms };
+}
+
+/** Straight into a public race: the fullest open room for this mode, or a new one. */
+export async function quickRace(body: Identity & { mode?: unknown }): Promise<{ code: string; token: string; state: PublicRoom }> {
+  const mode: Mode = body.mode === 'niche' ? 'niche' : 'normal';
+  for (const r of (await openRooms()).rooms.filter((x) => x.settings.mode === mode)) {
+    try { return await joinRoom({ ...body, code: r.code }); } catch (e) { if (!(e instanceof GameError)) throw e; /* it filled up or started: try the next */ }
+  }
+  return createRoom({ ...body, settings: { mode, visibility: 'public' } });
+}
+
 export async function createRoom(body: Identity & { settings?: unknown }): Promise<{ code: string; token: string; state: PublicRoom }> {
   ready();
   if (!isPlayerId(body.pid)) throw new GameError('Bad player id');
@@ -226,8 +335,10 @@ export async function createRoom(body: Identity & { settings?: unknown }): Promi
   const settings = cleanSettings(body.settings, DEFAULTS);
   for (let tries = 0; tries < 10; tries++) {
     const code = Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
-    const room: Room = { code, created: now, host: pid, status: 'lobby', round: 1, settings, players: [{ pid, name: cleanName(body.name, driver.last), driver, joinedAt: now }] };
+    const room: Room = { code, created: now, host: pid, status: 'lobby', round: 1, settings, players: [] };
+    room.players.push({ pid, name: nameFor(room, body.name, driver, pid), driver, joinedAt: now });
     if (await store.setNx(roomKey(code), JSON.stringify(room), TTL)) {
+      await touch(room, pid, now, true);
       return { code, token: tokenFor(code, pid), state: toPublic(room, {}, pid, now) };
     }
   }
@@ -242,12 +353,13 @@ export async function joinRoom(body: Identity & { code?: unknown }): Promise<{ c
   const driver = driverFor(body.driverId, body.teamId, body.skin);
   const room = (await update(code, (r) => {
     const me = r.players.find((p) => p.pid === pid);
-    if (me) { me.driver = driver; me.name = uniqueName(r, cleanName(body.name, driver.last), pid); return r; }
+    if (me) { me.driver = driver; me.name = nameFor(r, body.name, driver, pid); return r; }
     if (r.status === 'racing') throw new GameError('This race has already started. Ask the host to start a new one, then join.', 409);
     if (r.players.length >= MAX_PLAYERS) throw new GameError(`This room is full (${MAX_PLAYERS} drivers).`, 409);
-    r.players.push({ pid, name: uniqueName(r, cleanName(body.name, driver.last), pid), driver, joinedAt: Date.now() });
-    return r;
+    r.players.push({ pid, name: nameFor(r, body.name, driver, pid), driver, joinedAt: Date.now() });
+    return setCountdown(r);
   }))!;
+  await touch(room, pid, Date.now(), true);
   return { code, token: tokenFor(code, pid), state: await stateFor(room, pid) };
 }
 
@@ -269,8 +381,12 @@ export async function roomState(q: { code?: unknown; pid?: unknown; token?: unkn
   const pid = checkToken(code, q.pid, q.token);
   const [raw, hash] = await store.getWithHash(roomKey(code), ansKey(code));
   if (!raw) throw new GameError('This room has closed.', 404);
-  const room = JSON.parse(raw) as Room;
-  if (!room.players.some((p) => p.pid === pid)) throw new GameError('You’re no longer in this room.', 410);
+  let room = JSON.parse(raw) as Room;
+  const here = () => { if (!room.players.some((p) => p.pid === pid)) throw new GameError('You’re no longer in this room.', 410); };
+  here();
+  const now = Date.now();
+  await touch(room, pid, now);
+  if (room.status === 'lobby' && room.autoAt && now >= room.autoAt) { room = await autoStart(code, now); here(); }
   return toPublic(room, hash, pid, Date.now());
 }
 
@@ -282,8 +398,11 @@ export async function setSettings(body: { code?: unknown; pid?: unknown; token?:
     if (r.host !== pid) throw new GameError('Only the host can change the settings.', 403);
     if (r.status === 'racing') throw new GameError('The race has started.', 409);
     r.settings = cleanSettings(body.settings, r.settings);
-    return r;
+    if (r.settings.visibility === 'public') for (const p of r.players) p.name = nameFor(r, '', p.driver, p.pid);
+    return setCountdown(r);
   }))!;
+  if (room.settings.visibility === 'public') await touch(room, pid, Date.now(), true);
+  else await store.hdel(PUBLIC_KEY, code);
   return stateFor(room, pid);
 }
 
@@ -295,13 +414,7 @@ export async function startRace(body: { code?: unknown; pid?: unknown; token?: u
     if (r.host !== pid) throw new GameError('Only the host can start the race.', 403);
     if (r.status === 'racing') return r;
     if (r.players.length < 2) throw new GameError('You need at least 2 drivers. Share the code!');
-    const seed = `${r.code}:${r.round}:${Date.now()}`;
-    r.status = 'racing';
-    r.mode = r.settings.mode;
-    r.seconds = r.settings.seconds;
-    r.qs = roomQuestions(r.settings.mode, seed, r.settings.count);
-    r.startAt = Date.now() + LIGHTS_MS;
-    return r;
+    return begin(r);
   }))!;
   return stateFor(room, pid);
 }
@@ -311,11 +424,12 @@ export async function raceAgain(body: { code?: unknown; pid?: unknown; token?: u
   ready();
   const code = normCode(body.code);
   const pid = checkToken(code, body.pid, body.token);
+  // In a public room anyone can: the host is a stranger who may have left.
   const room = (await update(code, (r) => {
-    if (r.host !== pid) throw new GameError('Only the host can set up the next race.', 403);
+    if (r.host !== pid && !(r.settings.visibility === 'public' && r.players.some((p) => p.pid === pid))) throw new GameError('Only the host can set up the next race.', 403);
     if (r.status !== 'racing') return r;
     const { startAt: _s, qs: _q, mode: _m, seconds: _x, ...rest } = r;
-    return { ...rest, status: 'lobby', round: r.round + 1 };
+    return setCountdown({ ...rest, status: 'lobby', round: r.round + 1 });
   }))!;
   await store.del(ansKey(code));
   return stateFor(room, pid);
@@ -325,13 +439,14 @@ export async function leaveRoom(body: { code?: unknown; pid?: unknown; token?: u
   ready();
   const code = normCode(body.code);
   const pid = checkToken(code, body.pid, body.token);
-  const target = typeof body.target === 'string' ? body.target : pid;
   await update(code, (r) => {
+    const target = typeof body.target === 'string' ? r.players.find((p) => publicId(code, p.pid) === body.target)?.pid : pid;
+    if (!target) return r;
     if (target !== pid && r.host !== pid) throw new GameError('Only the host can remove drivers.', 403);
     r.players = r.players.filter((p) => p.pid !== target);
     if (!r.players.length) return null;
     if (r.host === target) r.host = r.players[0].pid;
-    return r;
+    return setCountdown(r);
   });
   return { ok: true };
 }

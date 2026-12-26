@@ -1,5 +1,6 @@
 import { GameError, resolveDay } from '@/server/game';
 import { distribution, percentile, record, scoreRace } from '@/server/stats';
+import { recordResult } from '@/server/leagues';
 import { json, rateLimited, tooMany } from '@/server/http';
 import { dayIndexAt } from '@/lib/daily/schedule';
 
@@ -25,7 +26,11 @@ export async function POST(req: Request) {
     const { mode, dayIndex } = resolveDay(body.mode, body.date);
     const points = scoreRace(mode, dayIndex, body.answers);
     const pid = typeof body.pid === 'string' && /^[a-z0-9-]{8,40}$/i.test(body.pid) ? body.pid : null;
-    if (pid && dayIndex === dayIndexAt(Date.now())) await record(mode, dayIndex, pid, points);
+    if (pid && dayIndex === dayIndexAt(Date.now())) {
+      await record(mode, dayIndex, pid, points);
+      // A database hiccup must not cost the player their results screen.
+      await recordResult(mode, dayIndex, pid, points).catch((e) => console.error(e));
+    }
     const d = await distribution(mode, dayIndex);
     return json({ ...d, points, percentile: percentile(d, points) });
   } catch (e) {

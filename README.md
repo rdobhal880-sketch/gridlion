@@ -15,10 +15,10 @@ Unofficial fan game, not affiliated with Formula 1, the FIA or any team. F1 data
 | 2 | Daily Grand Prix (single player), animations, sound, sharing, archive | ✅ done |
 | 2.5 | Normal + Niche modes, cars as answers, keep-guessing ("That's incorrect"), Krillion-style in-place reveal | ✅ done |
 | 2.6 | Answers checked on the server · five stages · race scene with your team's car · one-time garage (team + driver from the current grid) · driver cam · redesign · easier Normal pool from 1 Dec 2026 (archive frozen) | ✅ done |
-| 3 | Unlimited mode UI (generator + never-repeat engine already built and tested) | next |
-| 4 | Accounts (Supabase + Google), synced stats, themed packs, server-checked leaderboards | |
-| 5 | Multiplayer: Engine Blow Party → Head-to-Head Qualifying → Friends League | |
-| 6 | Polish: performance, accessibility, sound, edge cases | |
+| 3 | Unlimited (endless questions behind a pass) · head-to-head rooms, private and public with quick race · themed packs · friends leagues · stats and trophies · save file · link preview, home-screen icon, privacy page | ✅ done |
+| Next | Card payments for Unlimited (needs a payment account and a price) · accounts · server-side timer · rate limits shared between servers | |
+
+Rooms and leagues need the shared database: connect **Upstash for Redis** to the Vercel project. `GET /api/online` says whether it's connected; until it is, those pages say they aren't open yet. If a custom domain is added, set `NEXT_PUBLIC_SITE_URL` so link previews and the sitemap use it.
 
 ## Quick start
 
@@ -97,6 +97,12 @@ normalise (accents, punctuation, filler words) → exact name/alias → initial 
 **Garage** (`GET /api/grid`): the current grid is everyone who started the most recent race in the data, with the team they drove for there, so it follows driver changes and new seasons on its own. Players choose once, before their first race (changeable in Settings). The driver cam shows the driver from the chest up, in their team's race suit and helmet colours. They act out each answer: hands on the wheel while thinking, head in hands, a shrug, a thumbs-up, fists in the air, the trophy. It is stylised, with no likenesses, and the race engineer's radio does the talking.
 
 **Unlimited** (`src/lib/unlimited/generator.ts`): templates × slots with a persisted set of seen-prompt hashes. Tested for 500 prompts in a row with zero repeats. It ramps from broad templates (prompts 1–5) to stacked ones (15+).
+
+**Themed packs** (`src/lib/packs.ts`): each pack is a filter over the Unlimited catalogues; the server picks ten questions with a fixed rank, so a pack stays the same between data refreshes. Add an entry to add a pack.
+
+**Public rooms** (`src/server/rooms.ts`): listed while somebody is in the lobby. Two drivers start a 30-second countdown, and drivers whose phone went quiet are left out. Strangers never see typed text (everyone goes by their driver's name) or player ids.
+
+**Friends leagues** (`src/server/leagues.ts`): `/api/finish` saves each verified daily score once per player; a league adds up its members' scores from Monday to Sunday (UTC).
 
 ## Decisions made without asking (change any of them)
 

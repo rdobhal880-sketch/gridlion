@@ -13,10 +13,16 @@ import '@fontsource/barlow-condensed/latin-700.css';
 import '@fontsource/barlow-condensed/latin-800.css';
 import '@fontsource/barlow-condensed/latin-800-italic.css';
 import './globals.css';
+import { SITE_DESC, SITE_TITLE, SITE_URL } from '@/lib/site';
 
 export const metadata: Metadata = {
-  title: 'GRIDLION: the F1 rarity game',
-  description: 'Seven F1 questions a day. Name a correct answer: the rarer it is, the further your car goes.',
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESC,
+  applicationName: 'GRIDLION',
+  appleWebApp: { capable: true, title: 'GRIDLION', statusBarStyle: 'black' },
+  openGraph: { type: 'website', siteName: 'GRIDLION', title: SITE_TITLE, description: SITE_DESC, url: '/' },
+  twitter: { card: 'summary_large_image', title: SITE_TITLE, description: SITE_DESC },
 };
 
 export const viewport: Viewport = {

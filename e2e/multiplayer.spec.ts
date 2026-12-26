@@ -108,7 +108,7 @@ test('Head to head: host and a friend race the same questions', async ({ browser
   await expect(host.page.getByRole('button', { name: 'Start qualifying' })).toBeDisabled();
   await host.page.getByRole('radiogroup', { name: 'Time per question' }).getByRole('radio', { name: '10s' }).click();
   await host.page.getByRole('radiogroup', { name: 'Questions' }).getByRole('radio', { name: '3', exact: true }).click();
-  await expect(host.page.getByRole('radio', { name: /Public/ })).toBeDisabled();
+  await expect(host.page.getByRole('radio', { name: 'Private' })).toHaveAttribute('aria-checked', 'true');
 
   // A friend joins with the invite link.
   await guest.page.goto(`/#room-${code}`);

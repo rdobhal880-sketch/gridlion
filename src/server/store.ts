@@ -49,6 +49,13 @@ function memHash(key: string, ttl: number): Map<string, string> {
 const CAS = "local cur = redis.call('GET', KEYS[1]) if (cur or '') == ARGV[1] then redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3]) return 1 end return 0";
 const LOCK = "if redis.call('HSETNX', KEYS[1], ARGV[1], ARGV[2]) == 1 then local n = redis.call('HINCRBY', KEYS[1], ARGV[3], 1) if n >= tonumber(ARGV[4]) then redis.call('HSETNX', KEYS[1], ARGV[5], ARGV[6]) end redis.call('EXPIRE', KEYS[1], ARGV[7]) return 1 end return 0";
 
+/** Redis returns a hash as a flat [field, value, …] list. */
+function pairs(flat: string[] | null): Record<string, string> {
+  const rec: Record<string, string> = {};
+  for (let i = 0; flat && i + 1 < flat.length; i += 2) rec[flat[i]] = flat[i + 1];
+  return rec;
+}
+
 export const store = {
   async get(key: string): Promise<string | null> {
     if (redisEnv()) return ((await pipeline([['GET', key]]))[0] as string | null) ?? null;
@@ -83,10 +90,7 @@ export const store = {
   async getWithHash(key: string, hashKey: string): Promise<[string | null, Record<string, string>]> {
     if (redisEnv()) {
       const [s, h] = await pipeline([['GET', key], ['HGETALL', hashKey]]);
-      const flat = (h as string[] | null) ?? [];
-      const rec: Record<string, string> = {};
-      for (let i = 0; i + 1 < flat.length; i += 2) rec[flat[i]] = flat[i + 1];
-      return [(s as string | null) ?? null, rec];
+      return [(s as string | null) ?? null, pairs(h as string[] | null)];
     }
     const e = memGet(key);
     const he = memGet(hashKey);
@@ -96,6 +100,35 @@ export const store = {
   async hset(key: string, field: string, value: string, ttl: number): Promise<void> {
     if (redisEnv()) { await pipeline([['HSET', key, field, value], ['EXPIRE', key, ttl]]); return; }
     memHash(key, ttl).set(field, value);
+  },
+
+  /** Set a hash field only if it isn't set yet. */
+  async hsetNx(key: string, field: string, value: string, ttl: number): Promise<boolean> {
+    if (redisEnv()) return (await pipeline([['HSETNX', key, field, value], ['EXPIRE', key, ttl]]))[0] === 1;
+    const h = memHash(key, ttl);
+    if (h.has(field)) return false;
+    h.set(field, value);
+    return true;
+  },
+
+  async hdel(key: string, ...fields: string[]): Promise<void> {
+    if (!fields.length) return;
+    if (redisEnv()) { await pipeline([['HDEL', key, ...fields]]); return; }
+    const h = memGet(key)?.v;
+    if (h instanceof Map) for (const f of fields) h.delete(f);
+  },
+
+  /** Several strings and several hashes in one round trip. */
+  async getMany(keys: string[], hashKeys: string[] = []): Promise<[(string | null)[], Record<string, string>[]]> {
+    if (!keys.length && !hashKeys.length) return [[], []];
+    if (redisEnv()) {
+      const out = await pipeline([...keys.map((k) => ['GET', k]), ...hashKeys.map((k) => ['HGETALL', k])]);
+      return [out.slice(0, keys.length).map((v) => (v as string | null) ?? null), out.slice(keys.length).map((v) => pairs(v as string[] | null))];
+    }
+    return [
+      keys.map((k) => { const v = memGet(k)?.v; return typeof v === 'string' ? v : null; }),
+      hashKeys.map((k) => { const v = memGet(k)?.v; return v instanceof Map ? Object.fromEntries(v) : {}; }),
+    ];
   },
 
   async hincr(key: string, field: string, ttl: number): Promise<number> {

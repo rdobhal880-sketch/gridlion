@@ -18,10 +18,13 @@ import { Faq, HowToPlay, SettingsPanel } from './Modals';
 const Loading = () => <p className="cond relative z-10 animate-pulse py-24 text-center text-2xl text-mute">Rolling out of the garage…</p>;
 const Unlimited = dynamic(() => import('./Unlimited'), { ssr: false, loading: Loading });
 const Rooms = dynamic(() => import('./Rooms'), { ssr: false, loading: Loading });
+const Leagues = dynamic(() => import('./Leagues'), { ssr: false, loading: Loading });
+const Packs = dynamic(() => import('./Packs'), { ssr: false, loading: Loading });
+const StatsPage = dynamic(() => import('./StatsPage'), { ssr: false, loading: Loading });
 // The game screen is loaded only when a race starts.
 const DailyGame = dynamic(() => import('./DailyGame'), { ssr: false, loading: () => <p className="cond relative z-10 animate-pulse py-24 text-center text-2xl text-mute">Rolling out of the garage…</p> });
 
-/** Routes on location.hash: '' menu · #daily (Normal) · #niche · #archive · #archive-normal-YYYY-MM-DD · #archive-niche-YYYY-MM-DD · #faq · #unlimited · #room · #room-CODE */
+/** Routes on location.hash: '' menu · #daily (Normal) · #niche · #archive · #archive-normal-YYYY-MM-DD · #archive-niche-YYYY-MM-DD · #faq · #unlimited · #room · #room-CODE · #packs · #pack-ID · #league · #league-CODE · #stats */
 function useHash(): [string, (h: string) => void] {
   const [hash, setHash] = useState('');
   useEffect(() => {
@@ -67,15 +70,17 @@ export default function App() {
     if (settings.hydrated && !settings.seenHowTo) { setHowTo(true); settings.set('seenHowTo', true); }
   }, [settings.hydrated, settings.seenHowTo, settings]);
 
-  const route = hash.startsWith('archive-') ? 'archive-day' : /^room-[A-Za-z0-9]{5}$/.test(hash) ? 'room' : hash || 'menu';
+  const route = hash.startsWith('archive-') ? 'archive-day' : /^room-[A-Za-z0-9]{5}$/.test(hash) ? 'room' : /^league-[A-Za-z0-9]{6}$/.test(hash) ? 'league' : /^pack-[a-z]+$/.test(hash) ? 'packs' : hash || 'menu';
   const roomCode = /^room-([A-Za-z0-9]{5})$/.exec(hash)?.[1]?.toUpperCase() ?? null;
+  const leagueCode = /^league-([A-Za-z0-9]{6})$/.exec(hash)?.[1]?.toUpperCase() ?? null;
+  const packId = /^pack-([a-z]+)$/.exec(hash)?.[1] ?? null;
   // #archive-niche-2026-11-29, #archive-normal-2026-11-29 (or the older #archive-2026-11-29 = Normal)
   const archiveMatch = route === 'archive-day' ? /^archive-(?:(normal|niche)-)?(\d{4}-\d{2}-\d{2})$/.exec(hash) : null;
   const archiveMode: Mode = (archiveMatch?.[1] as Mode) ?? 'normal';
   const archiveDate = archiveMatch?.[2] ?? null;
   const archiveIdx = archiveDate ? dayIndexForDate(archiveDate) : null;
   const archiveValid = today !== null && archiveIdx !== null && archiveIdx >= 0 && archiveIdx < today;
-  const known = ['menu', 'archive', 'faq', 'daily', 'niche', 'archive-day', 'unlimited', 'room'].includes(route);
+  const known = ['menu', 'archive', 'faq', 'daily', 'niche', 'archive-day', 'unlimited', 'room', 'packs', 'league', 'stats'].includes(route);
 
   return (
     <div className="relative min-h-screen" onPointerDown={unlockAudio} onKeyDown={unlockAudio}>
@@ -95,12 +100,15 @@ export default function App() {
 
       <main id="main" className="on-scene relative z-10">
         <AnimatePresence mode="wait">
-          <motion.div key={`${route}-${archiveDate ?? ''}-${roomCode ?? ''}-${route === 'room' || route === 'unlimited' ? 0 : dayKey}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
+          <motion.div key={`${route}-${archiveDate ?? ''}-${roomCode ?? leagueCode ?? packId ?? ''}-${['room', 'unlimited', 'packs'].includes(route) ? 0 : dayKey}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
             {(route === 'menu' || !known) && <Menu go={go} onHowTo={() => setHowTo(true)} onGarage={() => setGarageOpen(true)} />}
             {route === 'archive' && <Archive go={go} />}
             {route === 'faq' && <Faq />}
             {route === 'unlimited' && <Unlimited onExit={() => go('')} />}
             {route === 'room' && <Rooms code={roomCode} go={go} />}
+            {route === 'packs' && <Packs id={packId} go={go} />}
+            {route === 'league' && <Leagues code={leagueCode} go={go} />}
+            {route === 'stats' && <StatsPage go={go} />}
             {(route === 'daily' || route === 'niche') && (
               <DailyGame key={`${route}-${dayKey}`} mode={route === 'niche' ? 'niche' : 'normal'} archive={false} onExit={() => go('')} onArchive={() => go('archive')} />
             )}

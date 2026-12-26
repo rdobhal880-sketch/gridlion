@@ -1,4 +1,4 @@
-import { answerRoom, createRoom, joinRoom, leaveRoom, raceAgain, roomState, setSettings, startRace } from '@/server/rooms';
+import { answerRoom, createRoom, joinRoom, leaveRoom, openRooms, quickRace, raceAgain, roomState, setSettings, startRace } from '@/server/rooms';
 import { handleAsync, json, rateLimited, rateLimitedKey, readBody, tooMany } from '@/server/http';
 
 export const dynamic = 'force-dynamic';
@@ -12,9 +12,9 @@ export async function GET(req: Request) {
   return handleAsync(() => roomState({ code: u.searchParams.get('code'), pid, token: u.searchParams.get('token') }));
 }
 
-const ACTIONS = { create: createRoom, join: joinRoom, settings: setSettings, start: startRace, again: raceAgain, leave: leaveRoom, answer: answerRoom } as const;
+const ACTIONS = { create: createRoom, join: joinRoom, settings: setSettings, start: startRace, again: raceAgain, leave: leaveRoom, answer: answerRoom, open: openRooms, quick: quickRace } as const;
 
-/** POST /api/room { action: create | join | settings | start | again | leave | answer, … } */
+/** POST /api/room { action: create | join | settings | start | again | leave | answer | open | quick, … } */
 export async function POST(req: Request) {
   if (rateLimited(req, 'room', 240)) return tooMany();
   const body = await readBody(req, 2000);

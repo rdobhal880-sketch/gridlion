@@ -10,9 +10,8 @@ import { scene } from '@/lib/client/scene';
 import { liveryFor } from '@/lib/teams';
 import { useReducedMotion } from '@/lib/client/settings';
 import Countdown from './Countdown';
+import { fetchOnline } from '@/lib/client/api';
 import { loadPass } from '@/lib/client/pass';
-
-const SOON = ['Public rooms', 'Friends leagues', 'Themed packs'];
 
 const MODE_CARDS: { mode: Mode; hash: string; title: string; desc: string; color: string }[] = [
   { mode: 'normal', hash: 'daily', title: 'Normal', desc: 'For every F1 fan. Famous teams, modern eras, plenty of ways in.', color: '#f5f3ff' },
@@ -76,7 +75,7 @@ function ExtraCard({ title, kicker, desc, color, onClick, index, reduced, badge 
 function UnlimitedCard({ reduced, go }: { reduced: boolean; go: (h: string) => void }) {
   const [active, setActive] = useState(false);
   useEffect(() => { setActive(!!loadPass()); }, []);
-  return <ExtraCard index={3} reduced={reduced} onClick={() => go('unlimited')} title="Unlimited" kicker="Endless questions" color="#a855f7"
+  return <ExtraCard index={5} reduced={reduced} onClick={() => go('unlimited')} title="Unlimited" kicker="Endless questions" color="#a855f7"
     desc="Normal or Niche, as many questions as you like." badge={active ? 'Unlocked' : 'Paid'} />;
 }
 
@@ -84,6 +83,8 @@ export default function Menu({ go, onHowTo, onGarage }: { go: (hash: string) => 
   const reduced = useReducedMotion();
   const garage = useGarage((s) => s.garage);
   const [gp, setGp] = useState<number | null>(null);
+  const [online, setOnline] = useState<boolean | null>(null);
+  useEffect(() => { fetchOnline().then((o) => setOnline(o.ready)).catch(() => { /* leave the cards as they are */ }); }, []);
   useEffect(() => { setGp(gpNumber(dayIndexAt(Date.now()))); scene.cruise(); }, []);
 
   return (
@@ -106,6 +107,7 @@ export default function Menu({ go, onHowTo, onGarage }: { go: (hash: string) => 
             </button>
           )}
           <nav className="mt-5 flex flex-wrap gap-2" aria-label="More">
+            <button onClick={() => go('stats')} className="btn btn-ghost !min-h-[42px] !text-lg">Your stats</button>
             <button onClick={() => go('archive')} className="btn btn-ghost !min-h-[42px] !text-lg">Archive</button>
             <button onClick={onHowTo} className="btn btn-ghost !min-h-[42px] !text-lg">How to play</button>
             <a href="#faq" onClick={(e) => { e.preventDefault(); go('faq'); }} className="btn btn-ghost !min-h-[42px] !text-lg">Questions and answers</a>
@@ -117,16 +119,19 @@ export default function Menu({ go, onHowTo, onGarage }: { go: (hash: string) => 
             {MODE_CARDS.map((c, i) => <ModeCard key={c.mode} card={c} go={go} index={i} reduced={reduced} />)}
           </section>
           <section className="grid gap-3 sm:grid-cols-2" aria-label="More ways to play">
-            <ExtraCard index={2} reduced={reduced} onClick={() => go('room')} title="Head to head" kicker="Up to 8 friends" color="#facc15"
-              desc="Qualifying against your mates: same questions, same clock." />
+            <ExtraCard index={2} reduced={reduced} onClick={() => go('room')} title="Head to head" kicker="Up to 8 drivers" color="#facc15"
+              desc="Race friends or anyone online: same questions, same clock." badge={online === false ? 'Soon' : undefined} />
+            <ExtraCard index={3} reduced={reduced} onClick={() => go('packs')} title="Themed packs" kicker="Free" color="#38bdf8"
+              desc="Ten questions on Ferrari, Monaco, the 1980s and more." />
+            <ExtraCard index={4} reduced={reduced} onClick={() => go('league')} title="Friends league" kicker="New table every Monday" color="#22c55e"
+              desc="Your daily points against your friends." badge={online === false ? 'Soon' : undefined} />
             <UnlimitedCard reduced={reduced} go={go} />
           </section>
         </div>
       </div>
 
       <footer className="scene-plate mt-6 max-w-2xl px-4 py-3 text-sm text-mute">
-        <p>Coming later: {SOON.join(', ')}.</p>
-        <p className="mt-1">Unofficial fan game, not affiliated with Formula 1, the FIA or any team. Data: <a className="underline" href="https://github.com/f1db/f1db">f1db</a> (CC BY 4.0).</p>
+        <p>Unofficial fan game, not affiliated with Formula 1, the FIA or any team. Data: <a className="underline" href="https://github.com/f1db/f1db">f1db</a> (CC BY 4.0). <a className="underline" href="/privacy">Privacy</a></p>
       </footer>
     </div>
   );

@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Mode } from '@/lib/daily/types';
 import { GRAND_SLAM, STALLED, stageOf, type Emotion, type TierId } from '@/lib/game/tiers.config';
-import { ApiError, roomGet, roomPost, type PublicRoom, type RoomAnswer, type RoomSettings } from '@/lib/client/api';
+import { ApiError, fetchOnline, roomGet, roomPost, type OpenRoom, type PublicRoom, type RoomAnswer, type RoomSettings } from '@/lib/client/api';
 import { fmtKm, playerId } from '@/lib/client/progress';
 import { sfx, unlockAudio, vibrate } from '@/lib/client/audio';
 import { useReducedMotion, useSettings } from '@/lib/client/settings';
@@ -64,8 +64,20 @@ function Entry({ saved, joinCode, reduced, onJoined, onExit }: {
   const garage = useGarage((s) => s.garage)!;
   const [name, setName] = useState(saved.name || garage.driverLast);
   const [code, setCode] = useState(joinCode ?? '');
-  const [busy, setBusy] = useState<'host' | 'join' | null>(null);
+  const [busy, setBusy] = useState<'host' | 'join' | 'quick' | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [online, setOnline] = useState<boolean | null>(null);
+  const [open, setOpen] = useState<OpenRoom[]>([]);
+  useEffect(() => { fetchOnline().then((o) => setOnline(o.ready)).catch(() => setOnline(true)); }, []);
+  // The public rooms, refreshed while this page is open.
+  useEffect(() => {
+    if (!online || joinCode) return;
+    let live = true;
+    const load = () => { if (!document.hidden) roomPost<{ rooms: OpenRoom[] }>('open', { pid: playerId() }).then((o) => { if (live) setOpen(o.rooms); }).catch(() => { /* try again next time */ }); };
+    load();
+    const id = setInterval(load, 6000);
+    return () => { live = false; clearInterval(id); };
+  }, [online, joinCode]);
   const me = () => ({ pid: playerId(), name: name.trim(), driverId: garage.driverId, teamId: garage.teamId, skin: garageSkin(garage) });
 
   const host = async () => {
@@ -73,8 +85,13 @@ function Entry({ saved, joinCode, reduced, onJoined, onExit }: {
     try { const r = await roomPost<{ code: string; token: string }>('create', me()); onJoined(r.code, r.token, name.trim()); }
     catch (e) { setErr((e as Error).message); sfx.error(); } finally { setBusy(null); }
   };
-  const join = async () => {
-    const c = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const quick = async (mode: Mode) => {
+    unlockAudio(); setBusy('quick'); setErr(null);
+    try { const r = await roomPost<{ code: string; token: string }>('quick', { ...me(), mode }); onJoined(r.code, r.token, name.trim()); }
+    catch (e) { setErr((e as Error).message); sfx.error(); } finally { setBusy(null); }
+  };
+  const join = async (from = code) => {
+    const c = from.toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (c.length !== 5) { setErr('Room codes have 5 letters and numbers.'); return; }
     unlockAudio(); setBusy('join'); setErr(null);
     try { const r = await roomPost<{ code: string; token: string }>('join', { ...me(), code: c }); onJoined(r.code, r.token, name.trim()); }
@@ -89,7 +106,32 @@ function Entry({ saved, joinCode, reduced, onJoined, onExit }: {
         <p className="mt-3 max-w-xl text-xl leading-snug">Same questions, same clock, everyone at once. Rarer answers score more, an answer nobody else gave earns a bonus, and the top scorer takes pole.</p>
       </motion.div>
 
-      <div className="glass mt-5 p-4 sm:p-5">
+      {online === false && <OnlineSoon what="Head to head" />}
+      {online !== false && !joinCode && (
+        <section className="glass mt-5 p-5" aria-labelledby="race-anyone">
+          <h2 id="race-anyone" className="text-2xl font-black italic">Race anyone</h2>
+          <p className="mt-1 text-mute">Jump into a public room. The race starts 30 seconds after a second driver joins. In public rooms you go by your driver’s name.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button className="btn btn-primary text-xl" disabled={!!busy || !online} onClick={() => void quick('normal')}>{busy === 'quick' ? 'Finding a room…' : 'Quick race'}</button>
+            <button className="btn text-xl text-white" style={{ background: '#a855f7' }} disabled={!!busy || !online} onClick={() => void quick('niche')}>Quick race, Niche</button>
+          </div>
+          {open.length > 0 && (
+            <ul className="mt-4 divide-y divide-white/10" aria-label="Public rooms">
+              {open.map((o) => (
+                <li key={o.code} className="flex items-center justify-between gap-3 py-2">
+                  <span className="min-w-0">
+                    <span className="block truncate font-bold">{o.host}’s room <span className="font-normal text-mute">{o.players}/{o.max} drivers</span></span>
+                    <span className="block text-sm text-mute">{o.settings.mode === 'niche' ? 'Niche' : 'Normal'} · {o.settings.count} questions · {o.settings.seconds} s each{o.startsIn !== null ? ` · starts in ${Math.ceil(o.startsIn / 1000)} s` : ''}</span>
+                  </span>
+                  <button className="btn btn-ghost !min-h-[44px] flex-none" disabled={!!busy} onClick={() => void join(o.code)}>Join</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <div className="glass mt-3 p-4 sm:p-5">
         <label htmlFor="room-name" className="font-bold">Your name in the room</label>
         <input id="room-name" value={name} onChange={(e) => setName(e.target.value.slice(0, 16))} maxLength={16} autoComplete="nickname"
           className="mt-1 h-12 w-full rounded-full border-2 border-white/15 bg-[#0d0b26]/60 px-5 text-lg font-bold text-ink outline-none focus:border-white/60" />
@@ -100,7 +142,7 @@ function Entry({ saved, joinCode, reduced, onJoined, onExit }: {
         <section className="glass flex flex-col gap-3 p-5">
           <h2 className="text-2xl font-black italic">Host a room</h2>
           <p className="text-mute">You pick the time per question, how many questions and Normal or Niche. Then share the code.</p>
-          <button className="btn btn-primary mt-auto text-xl" onClick={() => void host()} disabled={!!busy || !name.trim()}>{busy === 'host' ? 'Opening…' : 'Create a room'}</button>
+          <button className="btn btn-primary mt-auto text-xl" onClick={() => void host()} disabled={!!busy || !name.trim() || online === false}>{busy === 'host' ? 'Opening…' : 'Create a room'}</button>
         </section>
         <section className="glass flex flex-col gap-3 p-5">
           <h2 className="text-2xl font-black italic">Join a room</h2>
@@ -109,7 +151,7 @@ function Entry({ saved, joinCode, reduced, onJoined, onExit }: {
             <input id="room-code" value={code} onChange={(e) => { setCode(e.target.value.toUpperCase().slice(0, 7)); setErr(null); }} placeholder="CODE"
               autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus={!!joinCode}
               className="num h-14 w-full rounded-full border-2 border-white/15 bg-[#0d0b26]/60 px-5 text-center text-2xl tracking-[0.3em] text-ink outline-none focus:border-white/60" />
-            <button type="submit" className="btn btn-ghost h-14 flex-none !text-xl" disabled={!!busy || !name.trim()}>{busy === 'join' ? '…' : 'Join'}</button>
+            <button type="submit" className="btn btn-ghost h-14 flex-none !text-xl" disabled={!!busy || !name.trim() || online === false}>{busy === 'join' ? '…' : 'Join'}</button>
           </form>
         </section>
       </div>
@@ -117,6 +159,11 @@ function Entry({ saved, joinCode, reduced, onJoined, onExit }: {
       <button className="btn btn-ghost" onClick={onExit}>Back to the menu</button>
     </div>
   );
+}
+
+/** Shown where a mode needs the shared database and it isn't connected yet. */
+export function OnlineSoon({ what }: { what: string }) {
+  return <p className="glass mt-5 border-l-4 border-l-[#facc15] p-4 text-lg"><b>{what} isn’t open yet.</b> <span className="text-mute">We’re still setting up the part that connects players. The daily races and themed packs work now.</span></p>;
 }
 
 // ------------------------------------------------------------------ live room
@@ -202,7 +249,7 @@ function RoomView({ code, token, go, onGone }: { code: string; token: string; go
   return (
     <div className="relative z-10 mx-auto max-w-4xl px-4 pb-[42vh]">
       {error && <p className="mb-2 rounded-xl bg-[#ffd60a]/15 px-4 py-1.5 text-center text-sm font-semibold">Reconnecting… {error.msg}</p>}
-      {state.phase.kind === 'lobby' && <Lobby s={state} act={act} onLeave={leave} reduced={reduced} era={era} />}
+      {state.phase.kind === 'lobby' && <Lobby s={state} now={now} act={act} onLeave={leave} reduced={reduced} era={era} />}
       {racing && <Race s={state} now={now} act={act} reduced={reduced} era={era} />}
       {state.phase.kind === 'finished' && <Final s={state} act={act} onLeave={leave} reduced={reduced} era={era} />}
     </div>
@@ -212,11 +259,14 @@ function RoomView({ code, token, go, onGone }: { code: string; token: string; go
 type Act = <T>(action: string, body?: Record<string, unknown>) => Promise<T>;
 
 // ------------------------------------------------------------------ lobby
-function Lobby({ s, act, onLeave, reduced, era }: { s: PublicRoom; act: Act; onLeave: () => void; reduced: boolean; era: Era }) {
+function Lobby({ s, now, act, onLeave, reduced, era }: { s: PublicRoom; now: () => number; act: Act; onLeave: () => void; reduced: boolean; era: Era }) {
   const isHost = s.host === s.you;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const isPublic = s.settings.visibility === 'public';
+  useTicker(s.autoAt !== null, 500);
+  const startsIn = s.autoAt !== null ? Math.max(0, Math.ceil((s.autoAt - now()) / 1000)) : null;
   const link = typeof location !== 'undefined' ? `${location.origin}/#room-${s.code}` : '';
   const hostName = s.players.find((p) => p.host)?.name ?? 'the host';
 
@@ -242,7 +292,7 @@ function Lobby({ s, act, onLeave, reduced, era }: { s: PublicRoom; act: Act; onL
         <span aria-hidden="true" className="kerb absolute inset-x-0 top-0 h-1.5" />
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="cond text-lg font-bold text-mute">Head to head · Private room</p>
+            <p className="cond text-lg font-bold text-mute">Head to head · {isPublic ? 'Public' : 'Private'} room</p>
             <p className="mt-1 flex items-baseline gap-3">
               <span className="text-lg text-mute">Code</span>
               <span data-room-code className="num select-all text-[clamp(2.6rem,9vw,4rem)] leading-none tracking-[0.18em]" aria-label={`Room code ${s.code.split('').join(' ')}`}>{s.code}</span>
@@ -252,7 +302,8 @@ function Lobby({ s, act, onLeave, reduced, era }: { s: PublicRoom; act: Act; onL
             <button className="btn btn-ghost" onClick={() => void share()}>{copied ? 'Link copied' : 'Share invite'}</button>
           </div>
         </div>
-        <p className="mt-2 text-mute">Friends open GRIDLION, choose Head to head and enter the code, or use your invite link.</p>
+        {startsIn !== null && <p className="cond mt-2 text-xl font-bold text-[#facc15]" role="status">Race starts in {startsIn} s</p>}
+        <p className="mt-2 text-mute">{isPublic ? 'Anyone can join from the Head to head page. The race starts by itself once two drivers are here. Keep this page open.' : 'Friends open GRIDLION, choose Head to head and enter the code, or use your invite link.'}</p>
       </section>
 
       <section className="glass p-4 sm:p-5" aria-label="Drivers">
@@ -283,17 +334,8 @@ function Lobby({ s, act, onLeave, reduced, era }: { s: PublicRoom; act: Act; onL
         <Choice label="Time per question" value={s.settings.seconds} options={SECONDS.map((v) => ({ v, l: `${v}s` }))} disabled={!isHost} onPick={(v) => void change({ seconds: v })} />
         <Choice label="Questions" value={s.settings.count} options={COUNTS.map((v) => ({ v, l: String(v) }))} disabled={!isHost} onPick={(v) => void change({ count: v })} />
         <Choice label="Series" value={s.settings.mode} options={[{ v: 'normal' as Mode, l: 'Normal' }, { v: 'niche' as Mode, l: 'Niche' }]} disabled={!isHost} onPick={(v) => void change({ mode: v })} />
-        <div>
-          <p className="cond mb-1.5 font-semibold text-mute">Room</p>
-          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Room">
-            <button role="radio" aria-checked="true" className="cond rounded-full bg-ink px-4 py-1.5 text-lg font-bold text-bg" disabled={!isHost}>Private</button>
-            <button role="radio" aria-checked="false" aria-disabled="true" disabled title="Public rooms are coming soon"
-              className="cond flex cursor-not-allowed items-center gap-1.5 rounded-full bg-white/5 px-4 py-1.5 text-lg font-bold text-mute">
-              <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 1 1 6 0v3H9Z" /></svg>
-              Public <span className="text-xs font-semibold">· coming soon</span>
-            </button>
-          </div>
-        </div>
+        <Choice label="Room" value={s.settings.visibility} options={[{ v: 'private' as RoomSettings['visibility'], l: 'Private' }, { v: 'public' as RoomSettings['visibility'], l: 'Public' }]} disabled={!isHost} onPick={(v) => void change({ visibility: v })} />
+        {isHost && !isPublic && <p className="!mt-1.5 text-sm text-mute">Public puts your room on the list for anyone to join, and everyone goes by their driver’s name.</p>}
         <p className="text-sm text-mute">About {plural(Math.ceil((s.settings.count * (s.settings.seconds + 9)) / 60), 'minute')}. Rarer answers score more; an answer nobody else in the room gave earns +10.</p>
       </section>
 
@@ -304,7 +346,7 @@ function Lobby({ s, act, onLeave, reduced, era }: { s: PublicRoom; act: Act; onL
             {busy ? 'Starting…' : 'Start qualifying'}
           </button>
         ) : (
-          <p className="cond flex items-center gap-2 text-xl font-bold"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#22c55e]" />Waiting for {hostName} to start…</p>
+          <p className="cond flex items-center gap-2 text-xl font-bold"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#22c55e]" />{isPublic ? (startsIn !== null ? `Race starts in ${startsIn} s` : 'Waiting for another driver…') : `Waiting for ${hostName} to start…`}</p>
         )}
         {isHost && s.players.length < 2 && <span className="text-mute">Waiting for at least one more driver.</span>}
         <button className="btn btn-ghost ml-auto" onClick={onLeave}>Leave room</button>
@@ -641,7 +683,7 @@ function Final({ s, act, onLeave, reduced, era }: { s: PublicRoom; act: Act; onL
       </section>
 
       <div className="flex flex-wrap items-center gap-2">
-        {isHost ? (
+        {isHost || s.settings.visibility === 'public' ? (
           <button className="btn btn-primary text-xl" disabled={busy} onClick={async () => { setBusy(true); try { await act('again'); } finally { setBusy(false); } }}>Back to the lobby</button>
         ) : <p className="text-mute">The host can take everyone back to the lobby for another session.</p>}
         <button className="btn btn-ghost ml-auto" onClick={onLeave}>Leave room</button>
